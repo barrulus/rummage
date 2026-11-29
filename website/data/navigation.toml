@@ -11,7 +11,6 @@ title = 'Everyday use'
 items = [
   { slug = 'insights', label = 'Folder Insights', description = 'Understand file types and sizes with Iris rings and the Space map.' },
   { slug = 'file-operations', label = 'File operations', description = 'Copy, move, rename, trash, and undo.' },
-  { slug = 'photo-library', label = 'Photo Library', description = 'Browse sources, organize albums, and save photo searches.' },
   { slug = 'previews', label = 'Previews & formats', description = 'Images, raw photos, text, video stills, and PDFs.' },
   { slug = 'shortcuts', label = 'Keyboard shortcuts', description = 'Keep your hands on the keyboard.' },
   { slug = 'terminal', label = 'Terminal & shell', description = 'Use the embedded terminal, folder tracking, fzf, and zoxide.' },
@@ -30,6 +29,7 @@ items = [
 [[groups]]
 title = 'Reference'
 items = [
+  { slug = 'photo-library', label = 'Photo Library withdrawal', description = 'Production withdrawal and preservation of existing catalogues.' },
   { slug = 'command-line', label = 'Command line', description = 'Flags, environment variables, and diagnostics.' },
   { slug = 'compatibility', label = 'Compatibility', description = 'Wayland compositors and desktop integration.' },
   { slug = 'accessibility', label = 'Accessibility', description = 'Screen readers, keyboard navigation, and input methods.' },

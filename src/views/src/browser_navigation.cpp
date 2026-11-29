@@ -101,10 +101,6 @@ void Browser::edit_path() {
 }
 
 void Browser::open_selected_tab() {
-    if (showing_photos()) {
-        open_selection();
-        return;
-    }
     if (!panes_enabled_ || picker_mode_)
         return;
     const auto folder = current_folder();

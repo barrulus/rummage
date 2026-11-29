@@ -3,7 +3,6 @@
   package,
   bash,
   binutils,
-  lib,
   desktop-file-utils,
   weston,
   dbus,
@@ -33,10 +32,6 @@ runCommand "rummage-installed-smoke"
     bash ${../scripts/ci}/check-installed.sh ${package} ${package.version} "" ${
       if package.terminalEnabled or true then "on" else "off"
     }
-    python3 ${../scripts/ci}/check-photos-installed.py ${package}/bin/rummage \
-      ${lib.optionalString (
-        package ? photos
-      ) "--module ${package.photos}/libexec/rummage/librummage-photos.so"}
     bash ${../scripts/ci}/check-wayland.sh ${package}
     touch "$out"
   ''

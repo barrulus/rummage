@@ -9,7 +9,7 @@ Build-Depends: debhelper-compat (= 13), cmake, ninja-build, g++, pkg-config, pyt
  libassimp-dev, libavformat-dev, libavcodec-dev, libavutil-dev, libswscale-dev, libswresample-dev, libpulse-dev,
  libwebp-dev, libjxl-dev, libheif-dev (>= 1.23), liblcms2-dev,
  librsvg2-dev (>= 2.52), libpango1.0-dev,
- libsqlite3-dev, zlib1g-dev, libre2-dev, libsdbus-c++-dev (>= 2)
+ zlib1g-dev, libre2-dev, libsdbus-c++-dev (>= 2)
 Standards-Version: 4.7.2
 Rules-Requires-Root: no
 Homepage: https://github.com/barrulus/rummage
@@ -18,19 +18,12 @@ Package: rummage
 Architecture: any
 Depends: ${shlibs:Depends}, ${misc:Depends}, shared-mime-info, hicolor-icon-theme,
  libheif1 (>= 1.23), libheif-plugin-libde265 (>= 1.23)
-Suggests: rummage-photos, rummage-font, rummage-model, tokei
-Conflicts: rummage-media, rummage-pdf, rummage-previews
-Replaces: rummage-media, rummage-pdf, rummage-previews
+Suggests: rummage-font, rummage-model, tokei
+Conflicts: rummage-photos, rummage-media, rummage-pdf, rummage-previews
+Replaces: rummage-photos, rummage-media, rummage-pdf, rummage-previews
 Description: Native Wayland file manager
  A file manager with column and grid views, isolated previews, configurable
  custom actions and an optional desktop file chooser portal.
-
-Package: rummage-photos
-Architecture: any
-Depends: ${shlibs:Depends}, ${misc:Depends}, rummage (= ${binary:Version})
-Description: Photo Library for rummage
- Optional local photo catalog and organisation. Originals remain in place.
- Removing this package preserves the user's catalog and annotations.
 
 Package: rummage-font
 Architecture: any

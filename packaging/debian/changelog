@@ -1,3 +1,10 @@
+rummage (0.7.1-1) unstable; urgency=medium
+
+  * Withdraw Photo Library from production and retire its optional package.
+  * Preserve existing catalogues, annotations and original files.
+
+ -- rummage fork maintainers <barrulus@users.noreply.github.com>  Sun, 29 Nov 2026 12:00:00 +0000
+
 rummage (0.7.0-1) unstable; urgency=medium
 
   * Add the native Photo Library, albums, sources and saved searches.

@@ -249,19 +249,6 @@ bool InfoPane::scroll_text(TextScroll how, Clock::time_point now) {
     return true;
 }
 
-void InfoPane::set_photo_properties(std::optional<PhotoProperties> properties) {
-    if (photo_properties_.has_value() != properties.has_value() ||
-        (photo_properties_ && properties &&
-         (photo_properties_->ids != properties->ids ||
-          photo_properties_->entry.identity != properties->entry.identity ||
-          photo_properties_->path != properties->path))) {
-        metadata_.reset();
-        clear_text_focus();
-        copied_ = false;
-    }
-    photo_properties_ = std::move(properties);
-}
-
 void InfoPane::set_code_report(std::shared_ptr<const platform::CodeReport> report) {
     // The pane only retains a summary, not every file in the source report.
     auto summary = std::make_shared<platform::CodeReport>();
@@ -714,43 +701,8 @@ void InfoPane::draw(ui::Renderer& renderer, const ui::Rect& bounds, const theme:
         }
     }
 
-    const bool matching_catalog_record =
-        photo_properties_ && single &&
-        (!photo_properties_->entry.identity.empty()
-             ? photo_properties_->entry.identity == single->identity
-             : (!path.empty() && photo_properties_->path == path &&
-                (single->identity.empty() ||
-                 (photo_properties_->ids.size() == 1 &&
-                  single->identity == "photo:" + std::to_string(photo_properties_->ids.front())))));
-    if (matching_catalog_record) {
-        out.section(logical ? folder.collection_label() : "Photo Library");
-        for (const auto& [label, value] : photo_properties_->rows)
-            out.row(label, value);
-        if (!photo_properties_->ids.empty()) {
-            const auto& annotations = photo_properties_->annotations;
-            out.row("Description",
-                    annotations.description.value_or(std::string{i18n::tr("Mixed values")}));
-            out.row("Rating", annotations.rating ? std::to_string(*annotations.rating)
-                                                 : std::string{i18n::tr("Mixed values")});
-            out.row("Capture date override",
-                    annotations.capture_date.value_or(std::string{i18n::tr("Mixed values")}));
-            std::string tags;
-            if (!annotations.tags)
-                tags = i18n::tr("Mixed values");
-            else
-                for (const auto& tag : *annotations.tags) {
-                    if (!tags.empty())
-                        tags += ", ";
-                    tags += tag;
-                }
-            out.row("Tags", tags);
-        }
-    }
-
     if (photo != nullptr && !media_details(*photo, MediaDetails::summary).empty()) {
-        out.section(single && single->preview_current_location ? i18n::tr("Current file metadata")
-                    : photo->video_codec.empty()               ? i18n::tr("MEDIA")
-                                                               : i18n::tr("VIDEO"));
+        out.section(photo->video_codec.empty() ? i18n::tr("MEDIA") : i18n::tr("VIDEO"));
         for (const auto& [label, value] : media_details(*photo, MediaDetails::summary))
             out.row(label, value);
     }

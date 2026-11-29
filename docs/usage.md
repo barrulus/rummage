@@ -478,8 +478,7 @@ Folder expansion is enabled by default. Toggle **Settings → Appearance → Lay
 Expandable sidebar folders** to switch between a folder tree and flat Places,
 Bookmarks and device entries. The change applies immediately. Disabling it
 collapses folder branches and stops sidebar folder discovery and branch watches;
-clicking a folder still opens it. Photo Library groups such as Albums and Saved
-searches remain expandable.
+clicking a folder still opens it.
 
 Expand local folders in Places or Bookmarks using the arrow beside the icon.
 Arrows appear only when a folder has visible subfolders, and update as its

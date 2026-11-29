@@ -20,7 +20,6 @@
 #include "rummage/ui/icons.hpp"
 #include "rummage/ui/scrollbar.hpp"
 #include "rummage/ui/text_field.hpp"
-#include "rummage/views/photo_properties.hpp"
 #include "rummage/views/selectable_text.hpp"
 
 namespace rummage::views {
@@ -35,9 +34,6 @@ public:
     ~PropertiesDialog();
     void open(std::filesystem::path path, std::function<void()> changed, bool editable = true,
               bool drive = false, std::string label = {});
-    void open_photo(PhotoProperties properties, PhotoSave save, std::function<void()> changed = {});
-    // The first three fields have explicit apply switches, including clearing mixed values.
-    void set_photo_field(std::size_t index, std::string value, bool apply = true);
 
     void open_many(std::vector<std::filesystem::path> paths, std::function<void()> changed,
                    bool editable = true);
@@ -75,9 +71,6 @@ public:
     [[nodiscard]] ui::Rect text_bounds(std::string_view id) const { return text_.bounds(id); }
 
     [[nodiscard]] ui::Rect control_bounds(std::string_view id) const {
-        if (photo_ && id.size() == 7 && id.starts_with("photo:") && id.back() >= '0' &&
-            id.back() <= '4')
-            return photo_fields_[static_cast<std::size_t>(id.back() - '0')].bounds();
         for (const auto& control : controls_)
             if (control.id == id)
                 return control.rect;
@@ -115,9 +108,6 @@ public:
     void set_permissions(std::uint16_t permissions);
 
     [[nodiscard]] bool dirty() const {
-        if (photo_)
-            return photo_apply_[0] || photo_apply_[1] || photo_apply_[2] ||
-                   !photo_fields_[3].text().empty() || !photo_fields_[4].text().empty();
         return annotation_mask_ != 0 || draft_ != original_ || permission_mask_ != 0 ||
                !owner_.text().empty() || !group_.text().empty();
     }
@@ -175,8 +165,6 @@ private:
     void load_catalogue(std::string theme);
     void accept_custom();
     [[nodiscard]] std::vector<std::string> focus_order() const;
-    void apply_photo();
-    [[nodiscard]] int photo_field_index() const;
     core::WorkerPool& pool_;
     std::shared_ptr<const fs::MimeDatabase> mime_;
     std::function<void()> redraw_, changed_;
@@ -201,11 +189,6 @@ private:
     std::vector<std::string> catalogue_, filtered_;
     std::size_t selected_{0}, page_{0};
     ui::TextField search_, custom_;
-    std::optional<PhotoProperties> photo_;
-    PhotoSave photo_save_;
-    std::array<ui::TextField, 5> photo_fields_;
-    std::array<bool, 3> photo_apply_{};
-    std::shared_ptr<bool> alive_{std::make_shared<bool>(true)};
     std::vector<Control> controls_;
     ui::Rect grid_{};
     ui::Rect content_{};
@@ -213,7 +196,6 @@ private:
     ui::Scroller scroller_;
     ui::Scrollbar scrollbar_;
     std::uint64_t generation_{0};
-    std::uint64_t photo_metadata_generation_{0};
     std::unique_ptr<ui::IconSet> preview_icons_;
     static constexpr std::size_t kPageSize = 15;
 };

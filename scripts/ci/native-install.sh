@@ -41,20 +41,17 @@ for executable in /usr/bin/rummage /usr/libexec/rummage/rummage-preview /usr/lib
     printf '%s\n' "$libraries"
     if grep -F 'not found' <<< "$libraries"; then exit 1; fi
 done
-# Media/PDF belong to the standard package. Photos, font and model are add-ons.
+# Media/PDF belong to the standard package. Font and model are add-ons.
 test ! -e /usr/libexec/rummage/rummage-font
 test ! -e /usr/libexec/rummage/rummage-model
 test ! -e /usr/libexec/rummage/librummage-photos.so
 /usr/bin/rummage --about
 case "$format" in
-    deb) apt-get install -y --no-install-recommends /packages/rummage-photos_*.deb /packages/rummage-font_*.deb /packages/rummage-model_*.deb ;;
-    rpm) dnf install -y /packages/rummage-photos-[0-9]*.x86_64.rpm /packages/rummage-font-[0-9]*.x86_64.rpm /packages/rummage-model-[0-9]*.x86_64.rpm ;;
-    tumbleweed) zypper --non-interactive install --no-recommends --allow-unsigned-rpm /packages/rummage-photos-[0-9]*.x86_64.rpm /packages/rummage-font-[0-9]*.x86_64.rpm /packages/rummage-model-[0-9]*.x86_64.rpm ;;
-    arch) pacman -U --noconfirm /packages/rummage-photos-[0-9]*-x86_64.pkg.tar.zst /packages/rummage-font-[0-9]*-x86_64.pkg.tar.zst /packages/rummage-model-[0-9]*-x86_64.pkg.tar.zst ;;
+    deb) apt-get install -y --no-install-recommends /packages/rummage-font_*.deb /packages/rummage-model_*.deb ;;
+    rpm) dnf install -y /packages/rummage-font-[0-9]*.x86_64.rpm /packages/rummage-model-[0-9]*.x86_64.rpm ;;
+    tumbleweed) zypper --non-interactive install --no-recommends --allow-unsigned-rpm /packages/rummage-font-[0-9]*.x86_64.rpm /packages/rummage-model-[0-9]*.x86_64.rpm ;;
+    arch) pacman -U --noconfirm /packages/rummage-font-[0-9]*-x86_64.pkg.tar.zst /packages/rummage-model-[0-9]*-x86_64.pkg.tar.zst ;;
 esac
-libraries=$(ldd /usr/libexec/rummage/librummage-photos.so)
-printf '%s\n' "$libraries"
-if grep -F 'not found' <<< "$libraries"; then exit 1; fi
 libraries=$(ldd /usr/libexec/rummage/rummage-pdf)
 printf '%s\n' "$libraries"
 if grep -F 'not found' <<< "$libraries"; then exit 1; fi
@@ -75,7 +72,6 @@ case "$format" in
     arch) pacman -S --noconfirm --needed desktop-file-utils binutils ;;
 esac
 bash /source/scripts/ci/check-installed.sh /usr "$version" "$license"
-python3 /source/scripts/ci/check-photos-installed.py /usr/bin/rummage --module /usr/libexec/rummage/librummage-photos.so
 case "$format" in
     deb) apt-get install -y --no-install-recommends weston libgl1-mesa-dri dbus fonts-dejavu-core ;;
     rpm) dnf install -y weston mesa-dri-drivers dbus-daemon dejavu-sans-fonts ;;
@@ -84,15 +80,7 @@ case "$format" in
 esac
 bash /source/scripts/ci/check-wayland.sh /usr
 
-# Removing Photo Library leaves the launcher and previews intact.
-case "$format" in
-    deb) apt-get remove -y rummage-photos ;;
-    rpm) dnf remove -y rummage-photos ;;
-    tumbleweed) zypper --non-interactive remove rummage-photos ;;
-    arch) pacman -R --noconfirm rummage-photos ;;
-esac
 test ! -e /usr/libexec/rummage/librummage-photos.so
-python3 /source/scripts/ci/check-photos-installed.py /usr/bin/rummage
 test -x /usr/libexec/rummage/rummage-media
 test -x /usr/libexec/rummage/rummage-playback
 test -x /usr/libexec/rummage/rummage-audio

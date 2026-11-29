@@ -20,11 +20,7 @@ bash /source/scripts/ci/check-wayland.sh /usr
 # Optional siblings own no launcher.
 test ! -e /usr/libexec/rummage/rummage-font
 test ! -e /usr/libexec/rummage/rummage-model
-python3 /source/scripts/ci/check-photos-installed.py /usr/bin/rummage
-xbps-install -y -R /packages rummage-photos rummage-font rummage-model
-python3 /source/scripts/ci/check-photos-installed.py /usr/bin/rummage --module /usr/libexec/rummage/librummage-photos.so
-libraries=$(ldd /usr/libexec/rummage/librummage-photos.so)
-if grep -F 'not found' <<< "$libraries"; then exit 1; fi
+xbps-install -y -R /packages rummage-font rummage-model
 libraries=$(ldd /usr/libexec/rummage/rummage-pdf)
 printf '%s\n' "$libraries"
 if grep -F 'not found' <<< "$libraries"; then exit 1; fi
@@ -33,9 +29,7 @@ test -s /usr/share/rummage/engines/pdf.toml
 test -s /usr/share/licenses/rummage-pdf/pdfium-LICENSE
 python3 /source/scripts/ci/check-pdf.py /usr/libexec/rummage/rummage-pdf /source/tests/data/pdf
 
-xbps-remove -y rummage-photos
 test ! -e /usr/libexec/rummage/librummage-photos.so
-python3 /source/scripts/ci/check-photos-installed.py /usr/bin/rummage
 test -x /usr/libexec/rummage/rummage-media
 test -x /usr/libexec/rummage/rummage-playback
 test -x /usr/libexec/rummage/rummage-audio

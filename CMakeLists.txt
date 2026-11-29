@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(rummage VERSION 0.7.0 LANGUAGES C CXX)
+project(rummage VERSION 0.7.1 LANGUAGES C CXX)
 
 # ---------------------------------------------------------------------------
 # Global settings
@@ -182,13 +182,6 @@ if(RUMMAGE_PDF)
 else()
     file(REMOVE "${PROJECT_BINARY_DIR}/engines/pdf.toml")
 endif()
-add_subdirectory(src/photo_client) # inert, dependency-free connection to the optional catalog
-option(RUMMAGE_PHOTOS "Build the optional Photo Library add-on" OFF)
-if(RUMMAGE_PHOTOS)
-    add_subdirectory(src/photos)
-else()
-    file(REMOVE "${PROJECT_BINARY_DIR}/librummage-photos.so")
-endif()
 option(RUMMAGE_MODEL "Build the optional isolated Assimp geometry preview helper" OFF)
 if(RUMMAGE_MODEL)
     add_subdirectory(src/model)
@@ -250,12 +243,6 @@ add_executable(rummage-bench-find src/tools/bench_find.cpp)
 target_link_libraries(rummage-bench-find PRIVATE rummage::core rummage::fs rummage::views
                                                  rummage::warnings)
 
-if(RUMMAGE_PHOTOS)
-    add_executable(rummage-bench-photos src/tools/bench_photos.cpp)
-    target_link_libraries(rummage-bench-photos PRIVATE rummage::photo_client rummage::isolate
-        rummage::engines rummage::fs rummage::warnings)
-    add_dependencies(rummage-bench-photos rummage_photos rummage-preview)
-endif()
 
 # Development tool: start-up benchmark, runs rummage and times each step of its start
 # (ROADMAP 7.6). Not installed.

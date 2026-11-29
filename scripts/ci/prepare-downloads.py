@@ -86,13 +86,7 @@ def prepare(artifacts, output, commit, repository, run_id, readme):
     arch = only(roots['arch'] / 'packages', 'rummage-[0-9]*-x86_64.pkg.tar.zst')
     tumbleweed = only(roots['tumbleweed'] / 'packages', 'rummage-[0-9]*.x86_64.rpm')
     only(roots['void'] / 'packages', 'rummage-[0-9]*.x86_64.xbps')
-    only(roots['void'] / 'packages', 'rummage-photos-*.x86_64.xbps')
-    photo_assets = {
-        'rummage-photos-debian13-amd64.deb': only(roots['deb'] / 'packages', 'rummage-photos_*_amd64.deb'),
-        'rummage-photos-fedora45-x86_64.rpm': only(roots['rpm'] / 'packages', 'rummage-photos-[0-9]*.x86_64.rpm'),
-        'rummage-photos-arch-x86_64.pkg.tar.zst': only(roots['arch'] / 'packages', 'rummage-photos-[0-9]*-x86_64.pkg.tar.zst'),
-        'rummage-photos-tumbleweed-x86_64.rpm': only(roots['tumbleweed'] / 'packages', 'rummage-photos-[0-9]*.x86_64.rpm'),
-    }
+    addon_assets = {}
     for feature in ('font', 'model'):
         only(roots['void'] / 'packages', f'rummage-{feature}-*.x86_64.xbps')
         for kind, suffix, pattern in (
@@ -101,7 +95,7 @@ def prepare(artifacts, output, commit, repository, run_id, readme):
             ('arch', 'arch-x86_64.pkg.tar.zst', '-[0-9]*-x86_64.pkg.tar.zst'),
             ('tumbleweed', 'tumbleweed-x86_64.rpm', '-[0-9]*.x86_64.rpm'),
         ):
-            photo_assets[f'rummage-{feature}-{suffix}'] = only(
+            addon_assets[f'rummage-{feature}-{suffix}'] = only(
                 roots[kind] / 'packages', f'rummage-{feature}{pattern}')
     index = roots['void'] / 'packages/x86_64-repodata'
     if not index.is_file() or index.stat().st_size == 0:
@@ -109,7 +103,7 @@ def prepare(artifacts, output, commit, repository, run_id, readme):
     instructions = readme.read_text().split('<!-- development-downloads:start -->', 1)[1].split(
         '<!-- development-downloads:end -->', 1)[0].strip()
     output.mkdir(parents=True, exist_ok=True)
-    for name, source in photo_assets.items():
+    for name, source in addon_assets.items():
         shutil.copyfile(source, output / name)
     shutil.copyfile(deb, output / 'rummage-debian13-amd64.deb')
     shutil.copyfile(rpm, output / 'rummage-fedora45-x86_64.rpm')

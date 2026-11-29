@@ -1,5 +1,5 @@
 Name:           rummage
-Version:        0.7.0
+Version:        0.7.1
 Release:        1%{?dist}
 Summary:        Native Wayland file manager
 License:        MIT AND Apache-2.0 AND BSD-3-Clause AND BSD-2-Clause AND Unicode-3.0
@@ -50,7 +50,6 @@ BuildRequires:  pkgconfig(libavcodec) >= 60.31.102
 BuildRequires:  pkgconfig(libavutil) >= 58.29.100
 BuildRequires:  pkgconfig(libswscale)
 BuildRequires:  pkgconfig(assimp)
-BuildRequires:  pkgconfig(sqlite3)
 BuildRequires:  pkgconfig(libswresample)
 BuildRequires:  pkgconfig(libpulse-simple)
 BuildRequires:  pkgconfig(zlib)
@@ -63,24 +62,17 @@ Requires:       libheif >= 1.23
 %endif
 Requires:       shared-mime-info
 Requires:       hicolor-icon-theme
+Obsoletes:      rummage-photos < 0.7.1
 Obsoletes:      rummage-media <= %{version}-%{release}
 Obsoletes:      rummage-pdf <= %{version}-%{release}
 Obsoletes:      rummage-previews <= %{version}-%{release}
 # Private renderer is not a public ABI.
-%global __provides_exclude_from ^%{_libexecdir}/rummage/(libpdfium|librummage-photos)\.so$
+%global __provides_exclude_from ^%{_libexecdir}/rummage/libpdfium\.so$
 %global __requires_exclude ^libpdfium\.so.*$
 
 %description
 A file manager with column and grid views, isolated previews, configurable
 custom actions and an optional desktop file chooser portal.
-
-%package photos
-Summary:        Photo Library for rummage
-Requires:       %{name} = %{version}-%{release}
-
-%description photos
-Optional local photo catalog and organisation. Originals remain in place.
-Removing this package preserves the user's catalog and annotations.
 
 %package font
 Summary:        Optional font specimens for rummage
@@ -103,11 +95,11 @@ Isolated standalone geometry previews using system Assimp.
 %if 0%{?suse_version}
 %define __builder ninja
 %endif
-%cmake -G Ninja -DRUMMAGE_TERMINAL=ON -DRUMMAGE_MODEL=ON -DRUMMAGE_FONT=ON -DRUMMAGE_PHOTOS=ON -DRUMMAGE_MEDIA=ON -DRUMMAGE_PDF=ON -DRUMMAGE_PRIVATE_PDFIUM=ON -DBUILD_SHARED_LIBS=OFF -DRUMMAGE_BUILD_TESTS=OFF -DRUMMAGE_WERROR=OFF
+%cmake -G Ninja -DRUMMAGE_TERMINAL=ON -DRUMMAGE_MODEL=ON -DRUMMAGE_FONT=ON -DRUMMAGE_MEDIA=ON -DRUMMAGE_PDF=ON -DRUMMAGE_PRIVATE_PDFIUM=ON -DBUILD_SHARED_LIBS=OFF -DRUMMAGE_BUILD_TESTS=OFF -DRUMMAGE_WERROR=OFF
 %if 0%{?suse_version}
-%cmake_build rummage rummage-preview rummage-terminal rummage-media rummage-pdf rummage-playback rummage-audio rummage-font rummage-model rummage_photos
+%cmake_build rummage rummage-preview rummage-terminal rummage-media rummage-pdf rummage-playback rummage-audio rummage-font rummage-model
 %else
-%cmake_build --target rummage rummage-preview rummage-terminal rummage-media rummage-pdf rummage-playback rummage-audio rummage-font rummage-model rummage_photos
+%cmake_build --target rummage rummage-preview rummage-terminal rummage-media rummage-pdf rummage-playback rummage-audio rummage-font rummage-model
 %endif
 
 %install
@@ -143,10 +135,6 @@ install -Dm644 third_party/wuffs/LICENSE-APACHE %{buildroot}%{_datadir}/licenses
 %{_datadir}/bash-completion/completions/rummage
 %{_datadir}/zsh/site-functions/_rummage
 %{_datadir}/fish/vendor_completions.d/rummage.fish
-
-%files photos
-%license LICENSE
-%{_libexecdir}/rummage/librummage-photos.so
 
 %files font
 %license LICENSE

@@ -619,55 +619,6 @@ TEST_CASE("state: saved searches reject embedded control names and NUL paths") {
               .state.saved_searches.empty());
 }
 
-TEST_CASE("state: photo workspace survives restart without interpreting catalog data") {
-    rummage::views::State state;
-    state.photo_library =
-        R"({"version":1,"text":"été 夏","filter":{"unknown_date":true},"selected":[12,34],"cursor":34,"offset":200})";
-    const auto restored =
-        rummage::views::parse_state(rummage::views::format_state(state), "memory");
-    CHECK(restored.problems.empty());
-    CHECK(restored.state.photo_library == state.photo_library);
-    const auto invalid = rummage::views::parse_state("[photos]\nworkspace = 42\n", "memory");
-    CHECK_FALSE(invalid.problems.empty());
-    CHECK(invalid.state.photo_library.empty());
-}
-
-TEST_CASE("state: logical photo tabs persist without filesystem locations") {
-    State state;
-    State::Tab ordinary;
-    ordinary.folder = "/home/me/Pictures";
-    State::Tab photos;
-    photos.photos = true;
-    photos.mode = State::Mode::grid;
-    photos.cursor = "photo:42";
-    photos.filter = "holiday";
-    photos.sort_key = SortKey::modified;
-    photos.sort_descending = true;
-    state.tabs = {ordinary, photos};
-    state.shown_tab = 1;
-    const auto text = format_state(state);
-    CHECK(text.find("photos = true") != std::string::npos);
-    const auto result = parse(text);
-    CHECK(result.problems.empty());
-    CHECK(result.state == state);
-    REQUIRE(result.state.tabs.size() == 2);
-    CHECK(result.state.tabs[1].folder.empty());
-    CHECK(result.state.tabs[1].root.empty());
-    CHECK(result.state.tabs[1].cursor == "photo:42");
-    const auto explicit_empty = parse("[[tab]]\nphotos = true\nfolder = \"\"\n");
-    REQUIRE(explicit_empty.state.tabs.size() == 1);
-    CHECK(explicit_empty.problems.empty());
-    CHECK(explicit_empty.state.tabs[0].photos);
-    for (const auto* invalid :
-         {"[[tab]]\nfolder = \"\"\n", "[[tab]]\nphotos = false\nfolder = \"relative\"\n",
-          "[[tab]]\nphotos = \"true\"\n", "[[tab]]\nphotos = true\nfolder = \"/fake/photos\"\n",
-          "[[tab]]\nphotos = true\nroot = \"/fake\"\n"}) {
-        const auto rejected = parse(invalid);
-        CHECK(rejected.state.tabs.empty());
-        CHECK(rejected.problems.size() == 1);
-    }
-}
-
 TEST_CASE("state: native Gallery is opt-in and persists independently of view mode") {
     CHECK_FALSE(parse("").state.gallery);
     State state;
@@ -752,4 +703,22 @@ TEST_CASE(
     const bool present =
         std::ranges::any_of(items, [](const auto& item) { return item.id == "terminal"; });
     CHECK(present == rummage::platform::EmbeddedTerminal::available());
+}
+
+TEST_CASE("state: retired collection tabs do not discard ordinary folders") {
+    const auto result = parse(R"([photos]
+workspace = '{"selected":[71]}'
+[[tab]]
+photos = true
+mode = "grid"
+[[tab]]
+folder = "/kept"
+mode = "details"
+)");
+    REQUIRE(result.state.tabs.size() == 1);
+    CHECK(result.state.tabs.front().folder == "/kept");
+    CHECK(result.state.tabs.front().mode == State::Mode::details);
+    const auto saved = format_state(result.state);
+    CHECK(saved.find("[photos]") == std::string::npos);
+    CHECK(saved.find("photos = true") == std::string::npos);
 }

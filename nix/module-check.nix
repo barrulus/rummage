@@ -19,13 +19,6 @@ let
     }).config;
   disabled = evaluate { };
   app = evaluate { programs.rummage.enable = true; };
-  photos = evaluate {
-    programs.rummage = {
-      enable = true;
-      photos.enable = true;
-      filePicker.enable = true;
-    };
-  };
   previewCases =
     map
       (
@@ -34,17 +27,12 @@ let
           programs.rummage = {
             enable = true;
             preview = { inherit (features) font model; };
-            photos.enable = features.photos;
             filePicker.enable = true;
           };
         }
       )
       (
         lib.cartesianProduct {
-          photos = [
-            false
-            true
-          ];
           font = [
             false
             true
@@ -61,13 +49,11 @@ let
       cfg = config.programs.rummage;
       package = cfg.package;
       expected = self.packages.${system}.rummage.override {
-        withPhotos = cfg.photos.enable;
         withFont = cfg.preview.font;
         withModel = cfg.preview.model;
       };
     in
     package == expected
-    && (lib.elem "photos" package.outputs == cfg.photos.enable)
     && (lib.elem "font" package.outputs == cfg.preview.font)
     && (lib.elem "model" package.outputs == cfg.preview.model)
     && lib.elem package config.environment.systemPackages
@@ -107,7 +93,7 @@ let
   customPreviews = evaluate {
     programs.rummage = {
       enable = true;
-      package = (self.packages.${system}.rummage.override { withPhotos = true; }).overrideAttrs {
+      package = self.packages.${system}.rummage.overrideAttrs {
         pname = "rummage-custom";
       };
       preview.font = true;
@@ -130,18 +116,10 @@ assert !(lib.elem disabled.programs.rummage.package disabled.environment.systemP
 assert lib.elem app.programs.rummage.package app.environment.systemPackages;
 assert !app.xdg.portal.enable;
 assert app.xdg.portal.config == { };
-assert !app.programs.rummage.photos.enable;
 assert app.programs.rummage.package == self.packages.${system}.default;
-assert photos.programs.rummage.package == self.packages.${system}.rummage-with-photos;
-assert lib.elem "photos" photos.programs.rummage.package.outputs;
-assert !(lib.elem "photos" app.programs.rummage.package.outputs);
-assert lib.elem photos.programs.rummage.package photos.environment.systemPackages;
-assert lib.elem photos.programs.rummage.package photos.xdg.portal.extraPortals;
-assert !rejected photos;
 assert lib.all previewWorks previewCases;
 assert customPreviews.programs.rummage.package.pname == "rummage-custom";
 assert lib.elem "font" customPreviews.programs.rummage.package.outputs;
-assert lib.elem "photos" customPreviews.programs.rummage.package.outputs;
 assert lib.elem customPreviews.programs.rummage.package customPreviews.environment.systemPackages;
 assert lib.elem customPreviews.programs.rummage.package customPreviews.xdg.portal.extraPortals;
 assert lib.elem customPreviews.programs.rummage.package customPreviews.services.dbus.packages;

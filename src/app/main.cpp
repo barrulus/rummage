@@ -41,7 +41,6 @@
 #include "rummage/fs/places.hpp"
 #include "rummage/fs/trash.hpp"
 #include "rummage/isolate/helpers.hpp"
-#include "rummage/photos/client.hpp"
 #include "rummage/platform/about.hpp"
 #include "rummage/platform/accessibility.hpp"
 #include "rummage/platform/action_handoff.hpp"
@@ -331,14 +330,6 @@ int print_about() {
         found = directory.empty() ? "none found" : std::format("none in {}", directory.string());
     }
     lines.push_back({.label = "Engines", .value = found});
-    const auto photos = rummage::photos::Client::installed_path();
-    std::error_code photo_error;
-    const bool photo_installed =
-        !photos.empty() && std::filesystem::is_regular_file(photos, photo_error);
-    lines.push_back({.label = "Photo Library",
-                     .value = photos.empty() ? "not installed"
-                                             : (photo_installed ? "installed: " : "missing: ") +
-                                                   photos.string()});
     // The GPU as OpenGL names it, from a context without a window.
     try {
         const ui::Offscreen offscreen{1, 1};
@@ -1236,7 +1227,6 @@ int main(int argc, char** argv) {
                 configure_auxiliary();
                 window.set_zoom(fresh.font.zoom());
                 if (columns) {
-                    columns->set_photos_enabled(fresh.photos.enabled);
                     columns->set_extensions(fresh.extensions);
                     columns->set_motion_config(fresh.animations);
                     columns->set_keyboard_config(fresh.keyboard);
@@ -1341,7 +1331,7 @@ int main(int argc, char** argv) {
                                 });
                         });
                 columns->set_actions(configured_actions);
-                columns->set_photos_enabled(config.photos.enabled);
+
                 columns->set_extensions(config.extensions);
                 columns->set_motion_config(config.animations);
                 columns->set_keyboard_config(config.keyboard);
@@ -1362,11 +1352,6 @@ int main(int argc, char** argv) {
                     [&](const std::filesystem::path& path, bool retry, auto done) {
                         columns->password_dialog().open_password(path.filename().string(), retry,
                                                                  std::move(done));
-                    });
-                columns->set_photo_path_chooser(
-                    [&](const core::PickerRequest& request,
-                        platform::ActionHandoff::DirectoryChosen chosen) {
-                        action_handoff->choose_path(request, std::move(chosen));
                     });
                 columns->set_action_handoff(
                     [&](const core::Action& action, const core::ActionContext& context) {
@@ -1529,8 +1514,6 @@ int main(int argc, char** argv) {
                            !columns->restore_session(remembered.state)) {
                     columns->open(start_folder(launch_location.folder));
                 }
-                if (!picker_request && !reveal && !open_folders)
-                    columns->resume_photo_work();
                 if (picker_request) {
                     columns->set_open_with_handlers({}, {});
                     columns->set_terminal_handler({});

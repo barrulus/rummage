@@ -601,7 +601,8 @@ TEST_CASE("sidebar: folder expansion can be disabled live without disabling ordi
     sidebar.pointer({.kind = rummage::ui::PointerEvent::Kind::press,
                      .x = 12,
                      .y = rect->y + 12,
-                     .button = rummage::ui::PointerButton::left}, Browser::Clock::now());
+                     .button = rummage::ui::PointerButton::left},
+                    Browser::Clock::now());
     CHECK(opened == 2);  // The former disclosure area opens the folder normally.
 
     sidebar.set_expand_folders(true);
@@ -811,20 +812,28 @@ TEST_CASE("sidebar: logical groups expand recursively with stable URI keys and p
     Sidebar sidebar{[] {}, [](rummage::ui::CursorShape) {},
                     [&](const Place& place) { opened = place.uri; }};
     sidebar.enable_tree(loop, pool, watcher, rummage::fs::MimeDatabase::load());
-    // Photo Library groups remain expandable even when filesystem folders are flat.
+    // Collections groups remain expandable even when filesystem folders are flat.
     sidebar.set_expand_folders(false);
     const Place root{
-        .label = "Photo Library", .path = {}, .icon = "photo", .uri = "rummage:photos"};
+        .label = "Collections", .path = {}, .icon = "photo", .uri = "rummage:test-collections"};
     const Place albums{
-        .label = "Albums", .path = {}, .icon = "album", .uri = "rummage:photos/albums"};
-    const Place sources{
-        .label = "Sources", .path = {}, .icon = "folders", .uri = "rummage:photos/sources"};
-    const Place searches{
-        .label = "Saved searches", .path = {}, .icon = "search", .uri = "rummage:photos/searches"};
-    const Place first{
-        .label = "Same name", .path = {}, .icon = "album", .uri = "rummage:photos/albums/10"};
-    const Place second{
-        .label = "Same name", .path = {}, .icon = "album", .uri = "rummage:photos/albums/11"};
+        .label = "Albums", .path = {}, .icon = "album", .uri = "rummage:test-collections/albums"};
+    const Place sources{.label = "Sources",
+                        .path = {},
+                        .icon = "folders",
+                        .uri = "rummage:test-collections/sources"};
+    const Place searches{.label = "Saved searches",
+                         .path = {},
+                         .icon = "search",
+                         .uri = "rummage:test-collections/searches"};
+    const Place first{.label = "Same name",
+                      .path = {},
+                      .icon = "album",
+                      .uri = "rummage:test-collections/albums/10"};
+    const Place second{.label = "Same name",
+                       .path = {},
+                       .icon = "album",
+                       .uri = "rummage:test-collections/albums/11"};
     Sidebar::LogicalGroups groups{{root.uri, {{albums, sources, searches}, true}},
                                   {albums.uri, {{first, second}, false}},
                                   {sources.uri, {{}, false}},
@@ -834,7 +843,7 @@ TEST_CASE("sidebar: logical groups expand recursively with stable URI keys and p
         [&](std::string uri) { expanded.push_back(std::move(uri)); });
     sidebar.set_places({root});
     CHECK(labels(sidebar.places()) ==
-          std::vector<std::string>{"Photo Library", "Albums", "Sources", "Saved searches"});
+          std::vector<std::string>{"Collections", "Albums", "Sources", "Saved searches"});
     CHECK_FALSE(sidebar.loading());
     CHECK(sidebar.expandable(0));
     CHECK(sidebar.expandable(2));  // An empty logical group still offers lazy expansion.
@@ -856,7 +865,7 @@ TEST_CASE("sidebar: logical groups expand recursively with stable URI keys and p
     sidebar.key(key(XKB_KEY_Home));
     sidebar.key(key(XKB_KEY_Right));
     sidebar.key(key(XKB_KEY_Left));  // Collapse Albums.
-    sidebar.key(key(XKB_KEY_Left));  // Parent Photo Library.
+    sidebar.key(key(XKB_KEY_Left));  // Parent Collections.
     sidebar.key(key(XKB_KEY_Left));  // Collapse root.
     CHECK(sidebar.places().size() == 1);
     const auto persisted = sidebar.collapsed();
@@ -873,8 +882,10 @@ TEST_CASE("sidebar: logical groups expand recursively with stable URI keys and p
     CHECK(expanded.back() == sources.uri);
     CHECK_FALSE(sidebar.loading());
     groups.at(sources.uri)
-        .children.push_back(
-            {.label = "Pictures", .path = {}, .icon = "photo", .uri = "rummage:photos/sources/8"});
+        .children.push_back({.label = "Pictures",
+                             .path = {},
+                             .icon = "photo",
+                             .uri = "rummage:test-collections/sources/8"});
     sidebar.set_logical_groups(groups);
     REQUIRE(sidebar.cursor_place());
     CHECK(sidebar.cursor_place()->uri == sources.uri);
@@ -898,11 +909,11 @@ TEST_CASE("sidebar: collapsed logical groups highlight the closest visible ances
     Sidebar sidebar{[] {}, [](rummage::ui::CursorShape) {}, [](const Place&) {}};
     sidebar.enable_tree(loop, pool, watcher, rummage::fs::MimeDatabase::load());
     const Place root{
-        .label = "Photo Library", .path = {}, .icon = "photo", .uri = "rummage:photos"};
+        .label = "Collections", .path = {}, .icon = "photo", .uri = "rummage:test-collections"};
     const Place albums{
-        .label = "Albums", .path = {}, .icon = "album", .uri = "rummage:photos/albums"};
+        .label = "Albums", .path = {}, .icon = "album", .uri = "rummage:test-collections/albums"};
     const Place album{
-        .label = "Summer", .path = {}, .icon = "album", .uri = "rummage:photos/albums/3"};
+        .label = "Summer", .path = {}, .icon = "album", .uri = "rummage:test-collections/albums/3"};
     sidebar.set_logical_groups({{root.uri, {{albums}, true}}, {albums.uri, {{album}, false}}});
     sidebar.set_places({root});
     sidebar.set_current_uri(album.uri);

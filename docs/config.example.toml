@@ -23,7 +23,6 @@ language = "system"
 # Separators: separator:SECTION:ID (0 Places, 1 Bookmarks, 2 Devices).
 [sidebar]
 # Allow folder expansion in Places, Bookmarks and mounted devices. Applies live.
-# Photo Library groups remain expandable when this is false.
 expand_folders = true
 # order = ["place:home", "separator:0:0", "place:downloads"]
 # hidden = ["place:music"]
@@ -130,10 +129,6 @@ monospace = "monospace"
 
 # Preview helpers are included in the application package. These switches prevent
 # new helper requests; an in-flight preview finishes and cached images may remain.
-[photos]
-# Requires the optional photo add-on. No folders are added automatically.
-enabled = true
-
 [previews]
 media = true
 pdf = true

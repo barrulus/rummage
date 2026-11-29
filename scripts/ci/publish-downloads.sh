@@ -18,8 +18,6 @@ files=(rummage-model-debian13-amd64.deb rummage-model-fedora45-x86_64.rpm
        rummage-model-arch-x86_64.pkg.tar.zst rummage-model-tumbleweed-x86_64.rpm
        rummage-font-debian13-amd64.deb rummage-font-fedora45-x86_64.rpm
        rummage-font-arch-x86_64.pkg.tar.zst rummage-font-tumbleweed-x86_64.rpm
-       rummage-photos-debian13-amd64.deb rummage-photos-fedora45-x86_64.rpm
-       rummage-photos-arch-x86_64.pkg.tar.zst rummage-photos-tumbleweed-x86_64.rpm
        rummage-debian13-amd64.deb rummage-fedora45-x86_64.rpm
        rummage-arch-x86_64.pkg.tar.zst rummage-tumbleweed-x86_64.rpm
        rummage-void-glibc-x86_64.tar.gz rummage-source.tar.gz rummage-debian-source.tar.gz source.json SHA256SUMS)
@@ -42,6 +40,17 @@ PY
     for file in "${files[@]}"; do
         gh release upload development "$assets/$file" --clobber
     done
+    # Drop retired assets before making the rolling release public again.
+    python3 - "$work/release.json" "${files[@]}" > "$work/retired-assets" <<'PYCODE'
+import json, sys
+keep = set(sys.argv[2:])
+for asset in json.load(open(sys.argv[1]))['assets']:
+    if asset['name'] not in keep:
+        print(asset['id'])
+PYCODE
+    while IFS= read -r asset_id; do
+        gh api --method DELETE "repos/$GH_REPO/releases/assets/$asset_id"
+    done < "$work/retired-assets"
     gh api --method PATCH "repos/$GH_REPO/git/refs/tags/development" \
         -f sha="$commit" -F force=true > /dev/null
     gh release edit development --title 'Latest development build' --prerelease --latest=false \

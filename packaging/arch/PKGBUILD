@@ -1,6 +1,6 @@
 # Build from the checksum-verified checkout archive supplied by scripts/ci/native.sh.
-pkgname=('rummage' 'rummage-photos' 'rummage-font' 'rummage-model')
-pkgver=0.7.0
+pkgname=('rummage' 'rummage-font' 'rummage-model')
+pkgver=0.7.1
 pkgrel=1
 pkgdesc='Native Wayland file manager'
 arch=('x86_64')
@@ -9,7 +9,7 @@ license=('MIT' 'Apache-2.0' 'BSD-3-Clause' 'BSD-2-Clause' 'Unicode-3.0')
 depends=('libvterm' 'libpulse' 'glibc' 'gcc-libs' 'wayland' 'libglvnd' 'libxkbcommon' 'harfbuzz'
          'freetype2' 'fontconfig' 'tomlplusplus' 'libwebp' 'libjxl' 'libheif>=1.23' 'lcms2' 'zlib' 're2'
          'librsvg>=2.52' 'pango' 'cairo' 'sdbus-cpp>=2' 'shared-mime-info' 'hicolor-icon-theme' 'ffmpeg' 'libjpeg-turbo' 'libpng' 'libtiff')
-makedepends=('assimp' 'sqlite' 'nlohmann-json' 'ffmpeg' 'cmake' 'ninja' 'pkgconf' 'wayland-protocols' 'python' 'patch' 'glib2' 'libjpeg-turbo' 'libpng' 'libtiff')
+makedepends=('assimp' 'nlohmann-json' 'ffmpeg' 'cmake' 'ninja' 'pkgconf' 'wayland-protocols' 'python' 'patch' 'glib2' 'libjpeg-turbo' 'libpng' 'libtiff')
 source=('rummage-source.tar.gz')
 # The checkout builder sets this to the verified source SHA-256, never SKIP.
 sha256sums=('CHECKOUT_SHA256')
@@ -17,15 +17,15 @@ sha256sums=('CHECKOUT_SHA256')
 build() {
     cmake -S rummage-checkout -B build -G Ninja \
         -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr \
-        -DRUMMAGE_TERMINAL=ON -DRUMMAGE_MODEL=ON -DRUMMAGE_FONT=ON -DRUMMAGE_PHOTOS=ON -DRUMMAGE_MEDIA=ON -DRUMMAGE_PDF=ON -DRUMMAGE_PRIVATE_PDFIUM=ON -DBUILD_SHARED_LIBS=OFF -DRUMMAGE_BUILD_TESTS=OFF -DRUMMAGE_WERROR=OFF
-    cmake --build build --parallel "${CI_JOBS:-2}" --target rummage rummage-preview rummage-terminal rummage-media rummage-pdf rummage-playback rummage-audio rummage-font rummage-model rummage_photos
+        -DRUMMAGE_TERMINAL=ON -DRUMMAGE_MODEL=ON -DRUMMAGE_FONT=ON -DRUMMAGE_MEDIA=ON -DRUMMAGE_PDF=ON -DRUMMAGE_PRIVATE_PDFIUM=ON -DBUILD_SHARED_LIBS=OFF -DRUMMAGE_BUILD_TESTS=OFF -DRUMMAGE_WERROR=OFF
+    cmake --build build --parallel "${CI_JOBS:-2}" --target rummage rummage-preview rummage-terminal rummage-media rummage-pdf rummage-playback rummage-audio rummage-font rummage-model
 }
 
 package_rummage() {
-    optdepends=('tokei: source language and line statistics' 'rummage-photos: Photo Library'
+    optdepends=('tokei: source language and line statistics'
                 'rummage-font: font specimens' 'rummage-model: 3D model previews')
-    conflicts=('rummage-media' 'rummage-pdf' 'rummage-previews')
-    replaces=('rummage-media' 'rummage-pdf' 'rummage-previews')
+    conflicts=('rummage-photos' 'rummage-media' 'rummage-pdf' 'rummage-previews')
+    replaces=('rummage-photos' 'rummage-media' 'rummage-pdf' 'rummage-previews')
     DESTDIR="$pkgdir" cmake --install build --component Unspecified
     DESTDIR="$pkgdir" cmake --install build --component media
     DESTDIR="$pkgdir" cmake --install build --component pdf
@@ -35,13 +35,6 @@ package_rummage() {
     install -Dm644 rummage-checkout/third_party/wuffs/LICENSE-MIT "$pkgdir/usr/share/licenses/$pkgname/wuffs-LICENSE-MIT"
     install -Dm644 rummage-checkout/third_party/wuffs/LICENSE-APACHE "$pkgdir/usr/share/licenses/$pkgname/wuffs-LICENSE-APACHE"
     install -Dm644 rummage-checkout/THIRD_PARTY.md "$pkgdir/usr/share/doc/$pkgname/THIRD_PARTY.md"
-}
-
-package_rummage-photos() {
-    pkgdesc='Photo Library for rummage'
-    depends=("rummage=$pkgver-$pkgrel" 'sqlite' 'gcc-libs')
-    DESTDIR="$pkgdir" cmake --install build --component photos
-    install -Dm644 rummage-checkout/LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
 }
 
 package_rummage-font() {

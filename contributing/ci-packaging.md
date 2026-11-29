@@ -451,7 +451,7 @@ can be added separately without weakening these required checks.
 ## Native PDF previews
 
 All native recipes package the application with its image, media and PDF helpers.
-Photo Library (`rummage-photos`), font specimens (`rummage-font`) and model previews
+Font specimens (`rummage-font`) and model previews
 (`rummage-model`) are separate optional packages. The PDF helper and private renderer live together in
 `/usr/libexec/rummage`; only that helper has an `$ORIGIN` runtime library path.
 The main executable does not link PDFium or FFmpeg; the standard package includes
@@ -587,7 +587,7 @@ Before publishing enablement instructions, verify the actual project URL and
 signing-key fingerprint, then test `dnf copr enable OWNER/PROJECT` in a clean
 Fedora environment. `OWNER/PROJECT` is a placeholder, not an available repository.
 Document who controls that signing key and that enabling a third-party
-repository trusts its package updates. Test base-only, `rummage-photos`,
+repository trusts its package updates. Test base-only,
 `rummage-font` and `rummage-model` installs,
 exact-version dependencies, helper
 isolation, upgrade from the previous release, downgrade/channel switching and

@@ -478,16 +478,6 @@ StateResult parse_state(std::string_view text, std::string_view source) {
         }
     }
 
-    if (const auto* node = root.at_path("photos.workspace").node()) {
-        const auto value = node->value<std::string>();
-        if (value && value->size() <= State::kMaxPhotoStateBytes &&
-            value->find('\0') == std::string::npos)
-            s.photo_library = *value;
-        else
-            result.problems.push_back(
-                std::format("{}: invalid photo workspace state; ignored", source));
-    }
-
     // [palette] recent: a list of ids; what is not a string is left out.
     if (const toml::node* recent = root.at_path("palette.recent").node()) {
         if (const toml::array* list = recent->as_array()) {
@@ -531,29 +521,14 @@ StateResult parse_state(std::string_view text, std::string_view source) {
                     continue;
                 }
                 State::Tab tab;
-                if (const auto* photos = table->get("photos")) {
-                    const auto value = photos->value<bool>();
-                    if (!value) {
-                        problem(*photos, "'photos' must be true or false");
-                        continue;
-                    }
-                    tab.photos = *value;
-                }
                 const std::optional<std::string_view> folder =
                     (*table)["folder"].value<std::string_view>();
-                if (tab.photos) {
-                    if (table->contains("folder") && (!folder || !folder->empty())) {
-                        problem(node, "a photo tab must not have a filesystem folder");
-                        continue;
-                    }
-                } else {
-                    if (!folder || folder->empty() ||
-                        (folder->front() != '/' && *folder != "rummage:recent")) {
-                        problem(node, "'folder' must be an absolute path");
-                        continue;
-                    }
-                    tab.folder = std::filesystem::path{*folder};
+                if (!folder || folder->empty() ||
+                    (folder->front() != '/' && *folder != "rummage:recent")) {
+                    problem(node, "'folder' must be an absolute path");
+                    continue;
                 }
+                tab.folder = std::filesystem::path{*folder};
                 if (const toml::node* mode = table->get("mode")) {
                     const std::optional<std::string_view> word = mode->value<std::string_view>();
                     const auto* found = std::ranges::find_if(
@@ -566,17 +541,16 @@ StateResult parse_state(std::string_view text, std::string_view source) {
                 }
                 if (const toml::node* from = table->get("root")) {
                     const std::optional<std::string_view> given = from->value<std::string_view>();
-                    if (tab.photos || !given || given->empty() ||
+                    if (!given || given->empty() ||
                         (given->front() != '/' && *given != "rummage:recent")) {
-                        problem(*from, tab.photos ? "a photo tab must not have a filesystem root"
-                                                  : "'root' must be an absolute path");
+                        problem(*from, "'root' must be an absolute path");
                         continue;
                     }
                     tab.root = std::filesystem::path{*given};
                 }
                 if (const toml::node* name = table->get("cursor")) {
                     const std::optional<std::string_view> given = name->value<std::string_view>();
-                    if (!given || (!tab.photos && tab.folder != "rummage:recent" &&
+                    if (!given || (tab.folder != "rummage:recent" &&
                                    given->find('/') != std::string_view::npos)) {
                         problem(*name, "'cursor' must be a name in the folder");
                         continue;
@@ -683,13 +657,9 @@ std::string format_state(const State& s) {
         if (!valid_utf8(folder) || !valid_utf8(root) || !valid_utf8(tab.cursor)) {
             continue;  // TOML holds only UTF-8: a tab on such a name is not remembered
         }
-        if (tab.photos)
-            tabs +=
-                std::format("\n[[tab]]\nphotos = true\nmode = \"{}\"\n", word_of(kModes, tab.mode));
-        else
-            tabs += std::format("\n[[tab]]\nfolder = {}\nmode = \"{}\"\n", toml_string(folder),
-                                word_of(kModes, tab.mode));
-        if (!tab.photos && !root.empty()) {
+        tabs += std::format("\n[[tab]]\nfolder = {}\nmode = \"{}\"\n", toml_string(folder),
+                            word_of(kModes, tab.mode));
+        if (!root.empty()) {
             tabs += std::format("root = {}\n", toml_string(root));
         }
         if (!tab.cursor.empty()) {
@@ -798,11 +768,7 @@ std::string format_state(const State& s) {
                "\n[terminal]\nplacement = \"{}\"\nwidth = {}\nheight = {}\nx = {}\ny = {}\n",
                word_of(kTerminalPlacements, s.terminal.placement), s.terminal.width,
                s.terminal.height, s.terminal.x, s.terminal.y) +
-           tabs + folders + searches +
-           (s.photo_library.empty() || s.photo_library.size() > State::kMaxPhotoStateBytes ||
-                    !valid_utf8(s.photo_library)
-                ? std::string{}
-                : std::format("\n[photos]\nworkspace = {}\n", toml_string(s.photo_library)));
+           tabs + folders + searches;
 }
 
 // Writes in generation order: one older than the last written is dropped.

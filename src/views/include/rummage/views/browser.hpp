@@ -48,7 +48,6 @@
 #include "rummage/views/name_editor.hpp"
 #include "rummage/views/pane.hpp"
 #include "rummage/views/password_dialog.hpp"
-#include "rummage/views/photo_library.hpp"
 #include "rummage/views/properties_dialog.hpp"
 #include "rummage/views/quick_look.hpp"
 #include "rummage/views/search_results.hpp"
@@ -273,8 +272,7 @@ public:
         return errors_.is_open() || extension_output_.is_open() || password_.is_open() ||
                mount_password_.is_open() || location_.is_open() || conflict_.is_open() ||
                confirm_.is_open() || palette_.is_open() || menu_.is_open() || editor_.active() ||
-               shortcuts_.is_open() || quick_look_.is_open() || properties_.is_open() ||
-               (showing_photos() && photo_library_->has_dialog());
+               shortcuts_.is_open() || quick_look_.is_open() || properties_.is_open();
     }
 
     [[nodiscard]] std::shared_ptr<Folder> picker_folder() const { return current_folder(); }
@@ -461,19 +459,12 @@ public:
 
     void set_folder_chooser(FolderChooser chooser) { folder_chooser_ = std::move(chooser); }
 
-    void set_photo_path_chooser(PhotoLibrary::PathChooser chooser) {
-        photo_path_chooser_ = std::move(chooser);
-    }
-
     // A program the user opened may not run yet (no execute bit): the card asks, and
     // allow_and_run() is called on "Allow and Run" (issue #17).
     void ask_to_run(const std::filesystem::path& program, std::function<void()> allow_and_run);
 
     void set_picker_mode(bool picker) {
         picker_mode_ = picker;
-        if (picker && photo_library_)
-            photo_library_.reset();
-        show_places();
         if (picker)
             info_pane_.set_insights_handler({});
         else
@@ -764,18 +755,6 @@ public:
                              std::optional<bool> hidden = {});
     void open_saved_searches(bool remove = false);
     void search_action(SearchResults::Action action);
-    void set_photos_enabled(bool enabled);
-    void resume_photo_work();
-    void prepare_photo_library();
-    void sync_photo_view();
-    void open_photo_properties();
-    void open_photo_menu(float x, float y, bool keyboard);
-    void open_photo_library(std::filesystem::path add_folder = {});
-    [[nodiscard]] bool photos_available() const;
-
-    [[nodiscard]] bool showing_photos() const { return photo_library_ && pane().photos; }
-
-    [[nodiscard]] PhotoLibrary* photo_library() const { return photo_library_.get(); }
 
     [[nodiscard]] SearchResults* search_results() const { return pane().search_results.get(); }
 
@@ -1160,7 +1139,6 @@ private:
     OpenWithHandler open_with_;
     TerminalHandler terminal_;
     FolderChooser folder_chooser_;
-    PhotoLibrary::PathChooser photo_path_chooser_;
     bool picker_mode_{false};
     std::optional<std::filesystem::path> templates_dir_;
     fs::PlaceSources place_sources_{
@@ -1320,25 +1298,7 @@ private:
     bool pattern_selection_enabled_{true};
     CommandPalette palette_;
     std::vector<std::string> palette_recent_;
-    std::unique_ptr<PhotoLibrary> photo_library_;
-    nlohmann::json photo_navigation_ = nlohmann::json::object();
-    void copy_photo_files(bool cut);
-    void paste_photo_files();
-    core::CancelToken photo_copy_job_;
-    std::uint64_t photo_copy_epoch_{};
-    void photo_operation(const nlohmann::json& request);
-    void photo_transfer_done(const fs::TransferRequest&, const fs::TransferResult&);
-    void photo_reconcile(const FileOperation&);
 
-    struct PhotoOperation {
-        std::shared_ptr<photos::Client> client;
-        std::int64_t operation_id{};
-        nlohmann::json photos;
-    };
-
-    std::map<std::uint64_t, PhotoOperation> photo_operations_;
-    bool photos_enabled_{true};
-    std::string photo_state_;
     std::vector<State::SavedSearch> saved_searches_;
     std::shared_ptr<Folder> search_preview_;
     bool search_preview_pending_{false};

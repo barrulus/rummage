@@ -29,8 +29,6 @@
         # Expose the source-built renderer for standalone builds and dependency inspection.
         pdfium = nixpkgs.legacyPackages.${system}.callPackage ./nix/pdfium.nix { };
         pdfium-sources = import ./nix/pdfium-sources.nix { pkgs = nixpkgs.legacyPackages.${system}; };
-        rummage-with-photos = self.packages.${system}.rummage.override { withPhotos = true; };
-        rummage-photos = self.packages.${system}.rummage-with-photos.photos;
         rummage-with-font = self.packages.${system}.rummage.override { withFont = true; };
         rummage-font = self.packages.${system}.rummage-with-font.font;
         rummage-with-model = self.packages.${system}.rummage.override { withModel = true; };
@@ -42,7 +40,6 @@
         tests =
           (self.packages.${system}.rummage.override {
             withTests = true;
-            withPhotos = true;
             withFont = true;
             withModel = true;
             withTerminal = true;
@@ -101,9 +98,6 @@
         smoke = nixpkgs.legacyPackages.${system}.callPackage ./nix/smoke-test.nix {
           package = self.packages.${system}.rummage;
         };
-        smoke-photos = nixpkgs.legacyPackages.${system}.callPackage ./nix/smoke-test.nix {
-          package = self.packages.${system}.rummage-with-photos;
-        };
       });
 
       devShells = forEachSystem (
@@ -117,7 +111,6 @@
               (self.packages.${system}.rummage.override {
                 stdenv = pkgs.clangStdenv;
                 withTests = true;
-                withPhotos = true;
                 withFont = true;
                 withModel = true;
                 withTerminal = true;
@@ -154,7 +147,6 @@
               gdb
               git
               ffmpeg
-              sqlite
               libpulseaudio
               libjpeg_turbo
               nixfmt

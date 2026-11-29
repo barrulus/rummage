@@ -365,7 +365,7 @@ The native package recipes also provide a separate `rummage-font` package. With 
 `nix build .#rummage-with-font` for the application with the registered helper, or
 `.#rummage-font` for the helper output alone. To enable font and model helpers together,
 use `rummage.override { withFont = true; withModel = true; }` in your Nix
-configuration; add `withPhotos = true;` for Photo Library. Media and PDF helpers
+configuration. Media and PDF helpers
 are included in the base package.
 
 Font parsing and rasterization run inside the same isolated preview helper cage.

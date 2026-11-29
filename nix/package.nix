@@ -18,7 +18,6 @@
   tokei,
   libwebp,
   ffmpeg,
-  sqlite,
   assimp,
   libpulseaudio,
   libvterm-neovim,
@@ -47,7 +46,6 @@
   unzip,
   writeShellScriptBin,
   withTests ? false,
-  withPhotos ? false,
   withFont ? false,
   withModel ? false,
   withTerminal ? true,
@@ -56,11 +54,10 @@
 
 stdenv.mkDerivation {
   pname = "rummage";
-  version = "0.7.0";
+  version = "0.7.1";
   outputs = [
     "out"
   ]
-  ++ lib.optional withPhotos "photos"
   ++ lib.optional withFont "font"
   ++ lib.optional withModel "model";
 
@@ -141,7 +138,6 @@ stdenv.mkDerivation {
     libpulseaudio
     rummage-pdfium
   ]
-  ++ lib.optional withPhotos sqlite
   ++ lib.optional withModel assimp;
 
   cmakeFlags = [
@@ -149,7 +145,6 @@ stdenv.mkDerivation {
     "-DRUMMAGE_TERMINAL=${if withTerminal then "ON" else "OFF"}"
     "-DRUMMAGE_MEDIA=ON"
     "-DRUMMAGE_PDF=ON"
-    "-DRUMMAGE_PHOTOS=${if withPhotos then "ON" else "OFF"}"
     "-DRUMMAGE_MODEL=${if withModel then "ON" else "OFF"}"
     "-DRUMMAGE_FONT=${if withFont then "ON" else "OFF"}"
     "-DRUMMAGE_BUILD_TESTS=${if withTests then "ON" else "OFF"}"
@@ -190,11 +185,7 @@ stdenv.mkDerivation {
   '';
 
   postInstall =
-    lib.optionalString withPhotos ''
-      mkdir -p "$photos/libexec/rummage"
-      mv "$out/libexec/rummage/librummage-photos.so" "$photos/libexec/rummage/"
-    ''
-    + lib.optionalString withModel ''
+    lib.optionalString withModel ''
       mkdir -p "$model/libexec/rummage" "$model/share/rummage/engines"
       mv "$out/libexec/rummage/rummage-model" "$model/libexec/rummage/"
       mv "$out/share/rummage/engines/model.toml" "$model/share/rummage/engines/"
@@ -207,7 +198,6 @@ stdenv.mkDerivation {
     + ''
       install -Dm644 "$src/LICENSE" "$out/share/licenses/rummage/LICENSE"
       wrapProgram "$out/bin/rummage" \
-        ${lib.optionalString withPhotos "--set RUMMAGE_PHOTOS_LIBRARY $photos/libexec/rummage/librummage-photos.so"} \
         ${lib.optionalString withFont "--suffix RUMMAGE_ENGINE_PATH : $font/share/rummage/engines"} \
         ${lib.optionalString withModel "--suffix RUMMAGE_ENGINE_PATH : $model/share/rummage/engines"} \
         --set-default XDG_DATA_DIRS /usr/local/share:/usr/share \

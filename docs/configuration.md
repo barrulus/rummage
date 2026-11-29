@@ -9,7 +9,7 @@ use the embedded dialog. Only one separate Settings window is open at a time.
 Open **Settings** with the bottom-right cog, **View → Settings**, **Ctrl+,**, or the
 command palette. Categories appear in a sidebar, or a category selector in narrow windows:
 
-- **General:** interface language, startup/session behavior, keyboard browsing, executable opening, double-click timing, terminal, preview switches and Photo Library.
+- **General:** interface language, startup/session behavior, keyboard browsing, executable opening, double-click timing, terminal, preview switches.
 - **Appearance:** palette source, colour mode, icon theme, opacity, fonts, preview placement.
 - **Keyboard shortcuts:** search commands, record a chord, reset a binding to its default,
   or disable it. Conflicting chords are rejected before saving. Folder shortcuts accept
@@ -78,11 +78,6 @@ Video and PDF helpers ship with the standard application. General settings inclu
 in-flight previews finish and existing cached images may remain visible. Image and
 text previews remain available.
 
-**Enable Photo Library** (`photos.enabled`, default `true`) makes the installed
-photo add-on available. It never adds source folders automatically. Disabling the
-feature preserves the catalog and user annotations. The setting has no effect on
-ordinary browsing when the add-on is absent.
-
 ## Files and locations
 
 | File or directory | Default location | Ownership |
@@ -91,7 +86,6 @@ ordinary browsing when the add-on is absent.
 | Palette | `~/.config/rummage/colors.toml` | Written by any palette producer (e.g. Noctalia or Matugen), or edited by you; see [Appearance](appearance.md#palette-file-interface) |
 | Window/tab/folder state | `~/.local/state/rummage/state.toml` | Written by rummage |
 | Picker window/view/last folder | `~/.local/state/rummage/picker.toml` | Written by the file picker |
-| Photo catalog | `~/.local/share/rummage/photos/catalog.sqlite3` | Optional [Photo Library](photo-library.md); created on first use |
 | Thumbnail cache | `~/.cache/thumbnails/` | Shared freedesktop cache |
 | Bookmarks | `~/.config/gtk-3.0/bookmarks` | Shared with GTK file managers |
 | User folder definitions | `~/.config/user-dirs.dirs` | Desktop/XDG user-directory setup |
@@ -196,8 +190,7 @@ entries or reset organization.
 expansion in Places, Bookmarks and mounted devices. It is enabled by default and
 applies immediately. Turning it off collapses folder branches and removes their
 expansion arrows; folders still open when selected. Sidebar folder discovery and
-branch watches stop until it is enabled again. Photo Library groups, including
-Albums and Saved searches, remain expandable.
+branch watches stop until it is enabled again.
 
 Optional `config.toml` lists override remembered order or hidden entries at startup
 and when these configuration lists change. Omit them to use the interactive saved

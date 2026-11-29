@@ -107,61 +107,14 @@ These source packages are unsigned development snapshots. The
 [generic source archive](https://github.com/barrulus/rummage/releases/download/development/rummage-source.tar.gz)
 is also available; it is distinct from the Debian source package.
 
-## Photo Library add-on
+## Optional preview add-ons
 
-The standard `rummage` package includes image, text, video and PDF previews.
-**Settings → General → Previews** controls video and PDF previews independently;
-no separate media or PDF preview packages are needed. Native upgrades replace the former
-`rummage-media`, `rummage-pdf` and `rummage-previews` packages.
+Font specimens (`rummage-font`) and model previews (`rummage-model`) are optional
+packages. Install the add-on matching your application build. Image, video and PDF
+previews remain included in the base application.
 
-Photo Library (`rummage-photos`), font specimens (`rummage-font`) and model previews
-(`rummage-model`) are optional packages. Install the matching Photo Library version beside
-`rummage`; it owns the photo module and its SQLite dependency, and does not replace
-the application's launcher. For a local Debian build:
-
-```sh
-sudo apt install ./rummage-debian13-amd64.deb ./rummage-photos-debian13-amd64.deb
-```
-
-For Fedora, install both matching RPMs in one command from the directory containing
-the downloaded packages (these filenames are for the Fedora 45 build):
-
-```sh
-sudo dnf install ./rummage-fedora45-x86_64.rpm ./rummage-photos-fedora45-x86_64.rpm
-```
-
-The Photo Library installation uses the application and its photo add-on. The add-on
-requires the exact matching application version. If that version of `rummage` is
-already installed, only the add-on RPM needs to be supplied. These filenames
-describe the packaging output; local branch builds are not published downloads.
-
-For Arch and Tumbleweed, pass the matching two packages to `pacman -U` or
-`zypper install --allow-unsigned-rpm`. For Void, install `rummage-photos` from the
-same indexed bundle.
-
-After installing:
-
-1. Close and reopen Rummage.
-2. In **Settings → General**, check that **Enable Photo Library** is on (the default).
-3. Choose **Photo Library** in the sidebar.
-4. Open the toolbar's **Photo Library** menu and choose **Add folder…**. Select a
-   source in Rummage's folder picker, review the subfolder and exclusion options,
-   and confirm to start indexing.
-
-Installing the add-on does not scan any folder automatically. Originals stay in
-their existing locations. See the [Photo Library guide](photo-library.md) for
-albums, saved searches, annotations, duplicates and background activity.
-
-Disable **Enable Photo Library** in General settings to stop using the capability.
-Removal or disabling preserves catalog data and annotations, and ordinary file
-browsing remains available.
-
-For Nix, `nix build .#rummage-with-photos` selects the application with the module;
-`.#rummage-photos` selects the module output for custom composition. The wrapper
-sets `RUMMAGE_PHOTOS_LIBRARY` to its exact module path. A custom installation can
-set that variable to an absolute `librummage-photos.so` path. Source builds use
-`-DRUMMAGE_PHOTOS=ON` and SQLite development headers. Photo support defaults to OFF;
-`cmake --install build --component photos` installs the module only.
+Photo Library has been withdrawn from production. Existing catalogues and original
+files are preserved; see the [withdrawal notice](photo-library.md).
 
 ## Optional video previews
 
@@ -294,7 +247,6 @@ outputs = { nixpkgs, rummage, ... }: {
       {
         programs.rummage = {
           enable = true;
-          photos.enable = true;
           filePicker.enable = true;
         };
       }
@@ -311,13 +263,7 @@ sudo nixos-rebuild switch --flake .#my-host
 ```
 
 Video and PDF previews are included automatically and can be toggled in Settings.
-`photos.enable` defaults to `false` and selects the Photo Library add-on.
-`programs.rummage.package` can select another package. Enabling photos overrides
-that package's `withPhotos` argument, which custom packages must support.
-Enabling the application
-alone does not change portal preferences. For Open/Save dialogs also enable
-`programs.rummage.filePicker.enable`; see the [picker guide](file-picker.md) for
-desktop selection and preserving other portal backends.
+
 
 ### Home Manager
 
@@ -467,7 +413,7 @@ The optional model helper uses system Assimp (`assimp` via pkg-config); the UI d
 not link it. `-DRUMMAGE_MODEL=ON` builds this helper, and native packages split it
 into `rummage-model`. The Nix outputs `rummage-model` and `rummage-with-model` provide
 the helper alone or the application with it. To combine optional Nix features,
-use `rummage.override { withPhotos = true; withFont = true; withModel = true; }`
+use `rummage.override { withFont = true; withModel = true; }`
 in your configuration. Media/PDF and playback remain included in the base package.
 See [model format coverage](previews.md) before choosing this optional component.
 
