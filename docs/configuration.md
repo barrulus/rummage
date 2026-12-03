@@ -117,10 +117,56 @@ theme = "system"
 rename = "Ctrl+r"
 ```
 
-Navigation, movement and focus commands are configurable too. Movement chords
-reserve Ctrl and Shift for selection gestures; conflict checks cover those derived
-chords. See [keyboard browsing](shortcuts.md#browse-entirely-with-the-keyboard)
+Navigation, movement and focus commands are configurable too. Legacy movement
+chords in `[keybindings]` reserve Ctrl and Shift for selection gestures; conflict
+checks cover those derived chords. Structured `[[bindings]]` use explicit modifiers
+and selection arguments. See [keyboard browsing](shortcuts.md#browse-entirely-with-the-keyboard)
 for the command IDs and a J/K movement example.
+
+## Presets and key sequences
+
+Choose **Settings → General → Keyboard preset**, or set `[keyboard] preset = "yazi"`.
+Desktop remains the default. Reset **Type to jump** to inherit the selected preset's
+behavior; an explicit value remains in effect when switching presets.
+
+Each `[[bindings]]` record describes one ordered sequence. Use separate records for
+alternatives. This example adds a two-key folder jump:
+
+```toml
+[keyboard]
+preset = "desktop"
+
+[[bindings]]
+id = "downloads-sequence"
+context = "files"
+keys = ["g", "d"]
+command = "go_to"
+args = { path = "~/Downloads" }
+description = "Go to Downloads"
+```
+
+The layers are preset defaults, legacy `[keybindings]` replacements, then structured
+`[[bindings]]` overrides. Reusing a preset binding's ID replaces that one binding.
+Use `id = "the-binding-id"` and `disabled = true` to disable it without repeating
+its keys or command. Removing that override restores inheritance; disabling keeps
+it disabled across reloads and preset changes. Settings shows effective IDs and
+whether each binding comes from the preset, a legacy override or a custom record.
+
+`keys` contains one to eight chords, and a configuration can contain up to 4096
+structured records. `Shift+g` explicitly includes Shift; a bare uppercase letter such as `G` is
+rejected. Conventional modified spelling such as `Ctrl+C` remains accepted. Modifiers are `Ctrl`, `Alt`, `Shift` and `Super`; key names
+follow XKB notation, including `Escape`, `Return` and `Page_Down`; a single Unicode
+character is also accepted. Matching uses logical symbols from the active keyboard
+layout, normalizes letter case independently of Caps Lock and keeps composed text
+in text inputs. Punctuation uses exact modifiers: on a US layout, use
+`Shift+question` for `?` and `Shift+plus` for `+`. Legacy chord spelling retains its old semantics.
+Escape can start a binding or stand alone, but cannot be a later stroke: it cancels a pending sequence.
+
+Unknown commands, invalid arguments, duplicate IDs, collisions and a complete
+binding that is also a longer sequence's prefix reject the candidate keymap.
+`rummage --check-config`, Settings and live reload use the same validation.
+See [keyboard shortcuts](shortcuts.md#sequences-and-alternatives) for cancellation,
+recording and examples of parameterized movement.
 
 ## Settings reference
 
@@ -130,8 +176,9 @@ for the command IDs and a J/K movement example.
 | `startup.folder` | `"~"` | Absolute path or `~/` path, used with mode `"folder"` |
 | `windows.reuse` | `true` | Subsequent launches open tabs in the last active browser; next launch |
 | `windows.separate_settings` | `true` | Settings opens in its own nonmodal window; next opening |
-| `keyboard.type_to_jump` | `true` | Type a filename prefix to select the first visible match; live |
-| `keyboard.vim` | `false` | H/J/K/L act as Left/Down/Up/Right in file views; explicit shortcuts take priority; live |
+| `keyboard.preset` | `"desktop"` | `"desktop"` or `"yazi"`; changes inherited bindings, retaining custom overrides; live |
+| `keyboard.type_to_jump` | Preset default | Desktop: `true`; Yazi: `false`. An explicit boolean overrides the preset; live |
+| `keyboard.vim` | `false` | Legacy desktop H/J/K/L navigation; explicit shortcuts take priority; use the Yazi preset for sequence controls |
 | `keyboard.wrap` | `false` | Wrap single-step file navigation at list/grid boundaries; live |
 | `appearance.palette_source` | `"auto"` | `"auto"` (file → desktop → built-in), `"desktop"`, `"file"`, `"builtin"`, or `"kde"` (active kdeglobals colours); unavailable explicit sources fall back to built-in; live |
 | `appearance.color_scheme` | `"system"` | `"system"` (follow selected source), `"light"`, or `"dark"`; independent of source; live |
@@ -160,7 +207,8 @@ for the command IDs and a J/K movement example.
 | `icon.theme` | `"system"` | Desktop theme, installed theme name, or `"builtin"` |
 | `icon.follow_accent` | `true` | Write the application icon in the current accent colour |
 | `icon.places` | No overrides | Sidebar-purpose keys mapped to icon names or absolute paths |
-| `keybindings` | Built-in bindings | Action names mapped to one chord; empty string disables |
+| `keybindings` | Preset bindings | Legacy action names mapped to one chord; replaces all inherited alternatives for that target; empty string disables |
+| `bindings` | No structured overrides | Array of records with stable `id`, `context`, `keys` sequence, `command`, optional `args` and `description`; `{ id, disabled = true }` disables one inherited binding |
 | `actions` | Built-in registry only | Array of custom commands or extraction-preset overrides |
 | `context_menu` | Built-in menus | Optional common or context-specific menu layouts |
 

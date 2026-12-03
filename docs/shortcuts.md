@@ -2,8 +2,10 @@
 
 [Documentation](README.md) · [Using rummage](usage.md) · [Configuration](configuration.md)
 
-These are defaults. **F1** (or `?`) shows the active bindings, including custom
-ones. Editors, dialogs, Quick Look and file pickers have their own input context;
+The tables below describe the desktop defaults. **F1** (or `?`) shows searchable
+active bindings with their context and source, including custom sequences. Identical bindings
+share one row listing their contexts; different command arguments or override sources remain
+separate. Editors, dialogs, Quick Look and file pickers have their own input context;
 a shortcut's meaning follows the focused control.
 
 ## Views, navigation and search
@@ -155,7 +157,8 @@ it, and an omitted entry retains defaults. Use modifiers `Ctrl`, `Shift`, `Alt`,
 as shown. Use `Ctrl+plus`, not `Ctrl++`, for a literal plus key.
 
 Custom actions use quoted keys such as `"action:compress" = "Ctrl+Alt+z"`; first
-define the action using the [actions guide](actions.md). Numbered-tab, quit and editor/dialog keys remain fixed. Movement bindings retain
+define the action using the [actions guide](actions.md). Numbered-tab, quit and editor/dialog
+keys are not configurable through `[keybindings]`; use structured records below. Movement bindings retain
 Shift for extending selection and Ctrl for moving without changing selection;
 choose a base chord without Ctrl or Shift. Conflict detection includes these
 selection variants.
@@ -163,6 +166,134 @@ selection variants.
 Unknown IDs, invalid chords and conflicting bindings reject the binding set.
 Actions, menus and bindings reload together; the prior valid set survives an
 invalid reload. Run `rummage --check-config` and check F1 after editing.
+
+## Sequences and alternatives
+
+Choose the optional **Yazi-inspired** keyboard preset in Settings → General. Desktop remains
+the default. Presets and custom bindings share the same compiler and resolver. Switching a
+preset retains custom overrides; resetting a binding restores that preset's inherited version.
+Type-to-jump defaults to off with Yazi and on with Desktop, unless explicitly configured.
+
+A sequence stays pending until completed or cancelled; it has no timeout. A small continuation
+card appears after a short delay without taking focus. Escape cancels only the pending sequence.
+An invalid next key cancels the sequence and consumes that key. Changing focus, tab, pane,
+location, view or configuration also cancels it. Held keys never advance a sequence. Text fields,
+dialogs and the embedded terminal retain ownership of their input.
+
+Each `keys` array is one sequence. Multiple records provide alternatives; structured movement
+bindings use explicit modifier and selection semantics:
+
+```toml
+[[bindings]]
+id = "half-page-down"
+context = "files"
+keys = ["Super+j"]
+command = "move"
+args = { direction = "down", amount = "half_page", selection = "replace" }
+
+[[bindings]]
+id = "viewport-middle"
+context = "files"
+keys = ["Super+m"]
+command = "move"
+args = { target = "viewport_middle", selection = "keep" }
+```
+
+Movement accepts `direction` (`up`, `down`, `left`, `right`), `amount` (`item`, `page`,
+`half_page`), `target` (`relative`, `first`, `last`, `viewport_top`, `viewport_middle`,
+`viewport_bottom`), `selection` (`replace`, `extend`, `keep`, `toggle`) and `count`
+(1–10000). Each view resolves movement against its own geometry. `parent_folder` and
+`enter_directory` are separate from spatial Left/Right movement in Grid.
+
+Other parameterized commands include `go_to` with `path`, `sort` with `key` and optional
+`descending`/`directories_first`, `select_tab` with a one-based `index`, and `action` with
+an existing action `id`. `new_file` creates an empty file through the existing name editor.
+Use `Shift+g` for Shift; a bare uppercase `G` is rejected in structured bindings.
+Modified legacy spelling such as `Ctrl+C` remains accepted.
+
+### Yazi-inspired preset
+
+The preset keeps arrows and the desktop controls unless a Yazi binding replaces a conflicting
+key. Its additional file-list bindings are:
+
+| Keys | Action |
+| --- | --- |
+| J / K | Move down / up |
+| H / L | Parent directory / enter selected directory |
+| O | Open selected item |
+| Y / X / P | Copy / cut / paste |
+| R | Rename |
+| D / Shift+D | Trash / permanently delete with the existing confirmation |
+| A / Shift+A | New empty file / new folder |
+| U / Ctrl+R | Undo / redo |
+| / | Find a filename in the current location |
+| N / Shift+N | Next / previous filename match |
+| F | Filter filenames |
+| V / Shift+V | Begin visual selection / deselection |
+| T | New tab |
+| [ / ] | Previous / next tab |
+| G then G / Shift+G | First / last entry |
+| Ctrl+D / Ctrl+U | Half a visible page down / up |
+| Shift+H / Shift+M / Shift+L | Top / middle / bottom of the viewport |
+| G then H / G then D | Home / Downloads |
+| S then N / S / M / T | Sort by name / size / modified time / type |
+
+Letters in this table name the key; Shift is required only where shown. For example,
+G then D is `keys = ["g", "d"]`. Existing preview scrolling with Alt+J/K and
+Alt+Page Up/Down remains available. No numeric repeat prefix is reserved.
+
+Visual mode keeps a stable selection baseline while moving. Reversing direction restores the
+baseline outside the current range. Escape first leaves visual mode while retaining the result;
+a subsequent Escape follows normal selection behavior. Directory, pane and tab changes end the
+mode, and sorting or filtering ends it to avoid reinterpreting an existing range. Details-tree
+selection remains within one parent folder.
+
+Filename find is separate from filtering and recursive search: it keeps every visible entry in
+place, remembers the query for the current location and wraps through matches. It follows the
+same simple Unicode case folding as type-to-jump; it does not normalize accents or expand
+characters into multiple letters. No match leaves the cursor unchanged. A location change clears
+the query; refreshed entries are matched again.
+
+### Component contexts
+
+`files` applies in file views, with `columns`, `grid` and `details` providing view-specific
+overrides. Other contexts are `sidebar`, `preview`, `menu`, `picker`, `input`, `terminal` and
+`window`. More specific exact bindings override inherited file bindings where allowed; ambiguous
+prefixes in overlapping contexts are rejected. An unrelated context can reuse the same sequence.
+Text owners do not fall back to file commands.
+
+Menus support movement, first/last entry, page movement, `accept` and `cancel`. Preview controls
+include movement and scrolling, `zoom_in`, `zoom_out`, `zoom_reset`, `preview_toggle_playback`,
+`preview_seek_backward`, `preview_seek_forward`, `preview_toggle_markdown` and
+`preview_toggle_details`, where supported by the displayed format. Picker `accept` confirms the
+selection; `focus_next`/`focus_previous` cycle controls and `cancel` closes the picker after any
+pending sequence has been cancelled.
+
+The `input` context controls text movement, selection and editing. It includes `move_left`,
+`move_right`, `first_entry`, `last_entry`, `input_word_left`/`input_word_right`,
+`input_select_left`/`input_select_right`, `input_select_word_left`/`input_select_word_right`,
+`input_select_start`/`input_select_end`, `input_delete_backward`/`input_delete_forward`,
+`input_delete_word_backward`/`input_delete_word_forward`, and the usual clipboard, select-all,
+undo, redo, accept and focus commands. Widgets keep their existing completion and submission
+rules. Composition and AltGr text entry are preserved. The `terminal` context is restricted to
+terminal visibility/focus controls; other terminal input goes to the shell. `window` supports
+`quit`. Modal text editing is not implemented in this release.
+
+For example, these records add menu controls without claiming those letters while typing:
+
+```toml
+[[bindings]]
+id = "menu-next-j"
+context = "menu"
+keys = ["j"]
+command = "move_down"
+
+[[bindings]]
+id = "menu-accept-x"
+context = "menu"
+keys = ["x"]
+command = "accept"
+```
 
 ## Jump to a folder
 
@@ -194,11 +325,19 @@ and empty-string disabling apply.
 ### Editing shortcuts in Settings
 
 Settings → Keyboard shortcuts has a searchable command list, including custom actions and
-configured folder shortcuts. Select a command and choose **Record shortcut**, then press the
-combination. Modifier-only keys are ignored; Escape cancels recording. Conflicts are shown
-immediately and rejected combinations are not saved. **Reset shortcut to default** removes the
-configuration override; **Disable shortcut** writes an explicit empty binding. These are distinct
-operations: resetting can restore a built-in shortcut.
+configured folder shortcuts. Select a command and choose **Record shortcut** to replace one
+binding, or **Add alternative sequence** to retain the existing alternatives. Press the keys in
+order, choose the context, then **Finish recording** (Ctrl+Enter). Modifier-only and held-key
+repeats are ignored. Escape or **Cancel recording** discards the draft. **Record Escape**
+(Alt+Escape) inserts Escape as a key without cancelling; **Remove last key** corrects a mistake.
+Escape can be a standalone binding, but cannot continue a sequence because it cancels pending input.
+Validation happens before saving. A rejected sequence stays visible as an unfinished draft.
+
+Each effective binding shows its ID, context and source. **Disable this binding** writes an
+explicit disabled override; **Reset this binding** removes the override and restores the selected
+preset's binding, or removes an added alternative. The legacy **Reset shortcut to default** and
+**Disable shortcut** controls edit the command's `[keybindings]` replacement. Disabling and
+resetting are distinct: a reset can restore an inherited shortcut.
 
 Folder shortcuts accept an absolute path or `~/` path before recording. Custom actions can also
 receive shortcuts directly from their editing form under Settings → Actions. No action or folder
@@ -227,7 +366,7 @@ Details includes children of expanded folders. Space keeps its Quick Look bindin
 Configured shortcuts take priority over printable typing, and editors, dialogs and
 picker name fields keep their own text input.
 
-In **Settings → General**, enable **Vim navigation** for H/J/K/L movement, or **Wrap
+In **Settings → General**, enable **Legacy Vim navigation** for H/J/K/L movement, or **Wrap
 navigation** to continue at the opposite edge. Both are off by default. Vim keys use
 the same hierarchy and selection behavior as arrows; existing shortcuts such as
 Ctrl+K for the command palette win. In a grid, Left/Right wrap the whole list, while

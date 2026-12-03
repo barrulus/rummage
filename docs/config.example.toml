@@ -34,9 +34,12 @@ reuse = true
 separate_settings = true
 
 [keyboard]
+# "desktop" preserves familiar controls; "yazi" adds sequence-based browsing.
+preset = "desktop"
+# Omit to inherit the preset: desktop=true, yazi=false. An explicit value always wins.
 # Typing selects a filename prefix; its status-bar hint expires after one second.
-type_to_jump = true
-# Optional H/J/K/L movement, after explicit shortcuts and before type-to-jump.
+# type_to_jump = true
+# Legacy desktop H/J/K/L navigation; the Yazi preset supplies its own bindings.
 vim = false
 # Arrow/Vim movement wraps at list boundaries; Home/End and Page keys retain their behavior.
 wrap = false
@@ -679,3 +682,26 @@ enabled = []
 git = false
 # Literal command/arguments; Rummage appends the repository root as one argument.
 git_tool = []
+
+# Structured alternatives: each keys array is one ordered sequence, not alternatives.
+# The examples below are optional. Keep [[bindings]] records at the top level.
+# [[bindings]]
+# id = "downloads-sequence"
+# context = "files"
+# keys = ["g", "d"]
+# command = "go_to"
+# args = { path = "~/Downloads" }
+# description = "Go to Downloads"
+#
+# [[bindings]]
+# id = "half-page-down"
+# context = "files"
+# keys = ["Super+j"]
+# command = "move"
+# args = { direction = "down", amount = "half_page", selection = "replace" }
+#
+# To disable an inherited binding, copy its ID from Settings:
+# [[bindings]]
+# id = "the-binding-id"
+# disabled = true
+# Removing that record resets the binding to the selected preset.

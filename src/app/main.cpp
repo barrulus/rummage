@@ -70,7 +70,9 @@
 #include "rummage/ui/text.hpp"
 #include "rummage/ui/window.hpp"
 #include "rummage/views/browser.hpp"
+#include "rummage/views/component_controls.hpp"
 #include "rummage/views/file_picker.hpp"
+#include "rummage/views/keymap.hpp"
 #include "rummage/views/state.hpp"
 #include "rummage/views/title_bar.hpp"
 #include "test_scene.hpp"
@@ -608,15 +610,21 @@ int main(int argc, char** argv) {
     i18n::configure_language(config_result.config.interface.language);
     auto configured_actions = config_result.config.actions;
     const auto binding_problems =
-        views::configure_shortcuts(config_result.config.keybindings, configured_actions);
+        views::configure_keymap(config_result.config, config_result.validation_errors.empty());
     for (const auto& problem : binding_problems) {
         config_result.problems.push_back(problem);
     }
-    if (!binding_problems.empty()) {
-        configured_actions.clear();
-    }
     if (check_only) {
         return check_config(config_path, config_result);
+    }
+    if (!binding_problems.empty() || !config_result.validation_errors.empty()) {
+        configured_actions.clear();
+        config_result.config.actions.clear();
+        config_result.config.keybindings.clear();
+        config_result.config.bindings.clear();
+        config_result.config.keyboard = {};
+        config_result.config.context_menu = {};
+        (void)views::configure_keymap(config_result.config);
     }
 
     log::init_from_env();
@@ -809,6 +817,7 @@ int main(int argc, char** argv) {
         struct Binding {
             ui::Window* window{};
             views::Browser* browser{};
+            views::InputResolver owner_resolver;
             std::function<ui::TextField*()> input_field;
             std::weak_ptr<Binding> parent;
             std::function<void(const ui::KeyEvent&)> key;
@@ -976,6 +985,11 @@ int main(int argc, char** argv) {
             seat.update_text_input();
         });
         seat.set_focus_handler([&](wl_surface* surface) {
+            for (const auto& binding : bindings) {
+                binding->owner_resolver.cancel();
+                if (binding->browser)
+                    binding->browser->cancel_key_sequence();
+            }
             seat.update_text_input();
             for (const auto& binding : bindings)
                 if (binding->window)
@@ -1051,13 +1065,19 @@ int main(int argc, char** argv) {
             config_result = fresh;
             engines::installed()->set_previews_enabled(fresh.config.previews.media,
                                                        fresh.config.previews.pdf);
-            if (fresh.actions_valid && fresh.context_menu_valid &&
-                views::configure_shortcuts(fresh.config.keybindings, fresh.config.actions)
-                    .empty()) {
+            const auto keymap_problems =
+                views::configure_keymap(fresh.config, fresh.validation_errors.empty());
+            for (const auto& problem : keymap_problems)
+                log::warn("config: {}", problem);
+            if (fresh.validation_errors.empty() && keymap_problems.empty()) {
+                for (const auto& binding : bindings)
+                    binding->owner_resolver.cancel();
                 configured_actions = fresh.config.actions;
             } else {
                 config_result.config.actions = previous.config.actions;
                 config_result.config.keybindings = previous.config.keybindings;
+                config_result.config.bindings = previous.config.bindings;
+                config_result.config.keyboard = previous.config.keyboard;
                 config_result.config.context_menu = previous.config.context_menu;
             }
             apply_theme(fresh.config.appearance);
@@ -1069,7 +1089,7 @@ int main(int argc, char** argv) {
             update_icon();
             for (const auto& binding : bindings)
                 if (binding->config)
-                    binding->config(fresh);
+                    binding->config(config_result);
         };
         std::unique_ptr<core::FileWatcher> config_watcher;
         if (!config_path.empty()) {
@@ -1237,19 +1257,11 @@ int main(int argc, char** argv) {
                         sidebar_config = fresh.sidebar;
                     }
                 }
-                if (loaded.actions_valid && loaded.context_menu_valid) {
-                    const auto problems =
-                        views::configure_shortcuts(fresh.keybindings, fresh.actions);
-                    for (const auto& problem : problems) {
-                        log::warn("config: {}; keeping previous actions, keybindings and menus",
-                                  problem);
-                    }
-                    if (problems.empty() && columns) {
-                        columns->set_actions(fresh.actions);
-                        columns->set_context_menu(fresh.context_menu);
-                    }
-                } else {
-                    log::warn("config: keeping previous actions, keybindings and menus");
+                // update_config publishes a complete validated action/menu/keymap snapshot.
+                // Every window receives that same accepted configuration, including on failure.
+                if (columns) {
+                    columns->set_actions(fresh.actions);
+                    columns->set_context_menu(fresh.context_menu);
                 }
                 window.request_redraw();
                 apply_theme(fresh.appearance);
@@ -1599,9 +1611,40 @@ int main(int argc, char** argv) {
             binding->input_field = [&]() -> ui::TextField* {
                 return picker ? picker->input_field() : columns ? columns->input_field() : nullptr;
             };
+            if (columns)
+                columns->set_close_window([&window] { window.close(); });
+            if (picker)
+                picker->set_text_clipboard_handler([&](const ui::KeyEvent& event) {
+                    if (event.modifiers != ui::Modifiers{.ctrl = true} || !clipboard.available())
+                        return false;
+                    if (event.keysym == XKB_KEY_v || event.keysym == XKB_KEY_V) {
+                        auto* field = picker->input_field();
+                        clipboard.read(
+                            "text/plain;charset=utf-8",
+                            [weak = std::weak_ptr{binding}, target = picker.get(),
+                             field](std::optional<std::string> text) {
+                                if (const auto owner = weak.lock();
+                                    owner && owner->window && text && field && owner->input_field &&
+                                    owner->input_field() == field && target->editing_name())
+                                    target->paste(*text);
+                            });
+                        return true;
+                    }
+                    if (event.keysym == XKB_KEY_c || event.keysym == XKB_KEY_C ||
+                        event.keysym == XKB_KEY_x || event.keysym == XKB_KEY_X) {
+                        const auto text = picker->copy_name(event.keysym == XKB_KEY_x ||
+                                                            event.keysym == XKB_KEY_X);
+                        if (!text.empty())
+                            clipboard.offer(
+                                {{"text/plain;charset=utf-8", text}, {"text/plain", text}},
+                                seat.input_serial());
+                        return true;
+                    }
+                    return false;
+                });
             std::string last_key = "Press a key (Ctrl+Q closes this window)";
             binding->key = [&](const ui::KeyEvent& event) {
-                if (event.modifiers.ctrl &&
+                if (!columns && event.modifiers.ctrl &&
                     (event.keysym == XKB_KEY_q || event.keysym == XKB_KEY_Q)) {
                     // Reused instances share a process, but each window closes independently.
                     log::info("window close requested");
@@ -1609,29 +1652,7 @@ int main(int argc, char** argv) {
                     return;
                 }
                 if (picker) {
-                    if (picker->editing_name() && event.modifiers.ctrl &&
-                        (event.keysym == XKB_KEY_v || event.keysym == XKB_KEY_V) &&
-                        clipboard.available()) {
-                        clipboard.read("text/plain;charset=utf-8",
-                                       [&](std::optional<std::string> text) {
-                                           if (text) {
-                                               picker->paste(*text);
-                                           }
-                                       });
-                    } else if (picker->editing_name() && event.modifiers.ctrl &&
-                               (event.keysym == XKB_KEY_c || event.keysym == XKB_KEY_C ||
-                                event.keysym == XKB_KEY_x || event.keysym == XKB_KEY_X) &&
-                               clipboard.available()) {
-                        const auto text = picker->copy_name(event.keysym == XKB_KEY_x ||
-                                                            event.keysym == XKB_KEY_X);
-                        if (!text.empty()) {
-                            clipboard.offer(
-                                {{"text/plain;charset=utf-8", text}, {"text/plain", text}},
-                                seat.input_serial());
-                        }
-                    } else {
-                        picker->key(event);
-                    }
+                    picker->key(event);
                     return;
                 }
                 if (columns) {
@@ -1940,27 +1961,69 @@ int main(int argc, char** argv) {
             binding->input_field = [&] {
                 return settings ? preferences.input_field() : properties.input_field();
             };
-            binding->key = [&, weak = std::weak_ptr{binding}](const ui::KeyEvent& event) {
-                if (event.modifiers.ctrl &&
-                    (event.keysym == XKB_KEY_q || event.keysym == XKB_KEY_Q)) {
-                    window.close();
+            binding->key = [&, weak = std::weak_ptr{binding}](const ui::KeyEvent& original) {
+                if (settings && preferences.recording_shortcut()) {
+                    binding->owner_resolver.cancel();
+                    preferences.key(original);
                     return;
                 }
-                if (event.modifiers.ctrl &&
+                auto event = original;
+                auto* field = binding->input_field ? binding->input_field() : nullptr;
+                const auto component =
+                    settings ? preferences.key_component() : views::InputComponent::input;
+                const views::InputContext context{.component = component,
+                                                  .view = 0,
+                                                  .allow_global = true,
+                                                  .identity = static_cast<std::uint64_t>(
+                                                      reinterpret_cast<std::uintptr_t>(field))};
+                views::ResolveResult resolved;
+                if (original.input_edit ||
+                    (original.modifiers.ctrl && original.modifiers.alt && !original.text.empty()))
+                    binding->owner_resolver.cancel();
+                else
+                    resolved =
+                        binding->owner_resolver.resolve(views::active_keymap(), original, context);
+                if (resolved.kind == views::ResolveKind::pending) {
+                    loop.add_timer(std::chrono::milliseconds{350}, {}, [weak] {
+                        if (const auto owner = weak.lock(); owner && owner->window)
+                            owner->window->request_redraw();
+                    });
+                    window.request_redraw();
+                    return;
+                }
+                if (resolved.kind == views::ResolveKind::consumed) {
+                    window.request_redraw();
+                    return;
+                }
+                if (resolved.invocation) {
+                    if (resolved.invocation->command == "quit") {
+                        window.close();
+                        return;
+                    }
+                    const auto mapped =
+                        views::component_key_event(component, *resolved.invocation, original);
+                    if (!mapped)
+                        return;
+                    event = *mapped;
+                } else if (views::managed_component_key(component, original))
+                    return;
+                if (event.modifiers == ui::Modifiers{.ctrl = true} &&
                     (event.keysym == XKB_KEY_v || event.keysym == XKB_KEY_V) &&
                     clipboard.available()) {
-                    clipboard.read(
-                        "text/plain;charset=utf-8", [&, weak](std::optional<std::string> text) {
-                            if (const auto owner = weak.lock(); owner && owner->window && text) {
-                                if (settings)
-                                    preferences.paste(*text);
-                                else
-                                    properties.paste(*text);
-                            }
-                        });
+                    clipboard.read("text/plain;charset=utf-8",
+                                   [&, weak, field](std::optional<std::string> text) {
+                                       if (const auto owner = weak.lock();
+                                           owner && owner->window && text && field &&
+                                           owner->input_field && owner->input_field() == field) {
+                                           if (settings)
+                                               preferences.paste(*text);
+                                           else
+                                               properties.paste(*text);
+                                       }
+                                   });
                     return;
                 }
-                if (settings && event.modifiers.ctrl &&
+                if (settings && event.modifiers == ui::Modifiers{.ctrl = true} &&
                     (event.keysym == XKB_KEY_c || event.keysym == XKB_KEY_C ||
                      event.keysym == XKB_KEY_x || event.keysym == XKB_KEY_X)) {
                     auto text = preferences.copy_selection(event.keysym == XKB_KEY_x ||
@@ -1974,6 +2037,8 @@ int main(int argc, char** argv) {
                     properties.key(event);
             };
             binding->pointer = [&](const ui::PointerEvent& surface_event) {
+                if (surface_event.kind == ui::PointerEvent::Kind::press)
+                    binding->owner_resolver.cancel();
                 const auto event = window.content_map().to_content(surface_event);
                 if (window.client_decorations() && !content_pressed && title_bar.pointer(event))
                     return;
@@ -2050,6 +2115,13 @@ int main(int argc, char** argv) {
                             });
                 } else
                     properties.draw(renderer, content, theme.palette(), icons);
+                if (binding->owner_resolver.help_visible()) {
+                    std::vector<std::pair<std::string, std::string>> rows;
+                    for (const auto& next : binding->owner_resolver.continuations())
+                        rows.emplace_back(next.keys, next.description);
+                    views::ShortcutsOverlay::draw_continuations(renderer, content, theme.palette(),
+                                                                rows);
+                }
                 seat.update_text_input();
                 publish_accessibility(binding, accessible_frame);
             });

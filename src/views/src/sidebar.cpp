@@ -1121,6 +1121,75 @@ std::pair<float, float> Sidebar::cursor_anchor() const {
     return {bounds_.x + 24, bounds_.y + 32};
 }
 
+bool Sidebar::navigate(const NavigationRequest& request) {
+    if (places_.empty())
+        return false;
+    using Target = NavigationRequest::Target;
+    using Direction = NavigationRequest::Direction;
+    const auto last = places_.size() - 1;
+    const auto at = std::min(cursor_.value_or(0), last);
+    if (request.target == Target::first) {
+        cursor_ = 0;
+    } else if (request.target == Target::last) {
+        cursor_ = last;
+    } else if (request.target != Target::relative) {
+        layout();
+        const float top = scroller_.offset();
+        const float bottom = top + bounds_.height;
+        const float height = kRowHeight * scale();
+        std::vector<std::size_t> fully_visible;
+        std::vector<std::size_t> touching;
+        for (const auto& row : rows_) {
+            if (!row.place)
+                continue;
+            if (row.top >= top && row.top + height <= bottom)
+                fully_visible.push_back(*row.place);
+            if (row.top < bottom && row.top + height > top)
+                touching.push_back(*row.place);
+        }
+        const auto& visible = fully_visible.empty() ? touching : fully_visible;
+        if (!visible.empty()) {
+            const auto index = request.target == Target::viewport_bottom ? visible.size() - 1
+                               : request.target == Target::viewport_middle
+                                   ? (visible.size() - 1) / 2
+                                   : 0;
+            cursor_ = visible[index];
+        }
+    } else if (request.direction == Direction::left || request.direction == Direction::right) {
+        for (std::size_t step = 0; step < std::clamp<std::size_t>(request.count, 1, 10000);
+             ++step) {
+            const auto current = std::min(cursor_.value_or(0), places_.size() - 1);
+            if (request.direction == Direction::right) {
+                if (!row_expanded(current))
+                    toggle_row(current);
+                else if (current + 1 < places_.size() && depths_[current + 1] > depths_[current])
+                    cursor_ = current + 1;
+                else
+                    break;
+            } else if (row_expanded(current)) {
+                toggle_row(current);
+            } else if (depths_[current] > 0) {
+                for (auto parent = current; parent-- > 0;) {
+                    if (depths_[parent] < depths_[current]) {
+                        cursor_ = parent;
+                        break;
+                    }
+                }
+            } else {
+                break;
+            }
+        }
+    } else {
+        const auto delta = navigation_distance(request, bounds_.height, kRowHeight * scale());
+        cursor_ = static_cast<std::size_t>(std::clamp(static_cast<std::ptrdiff_t>(at) + delta,
+                                                      std::ptrdiff_t{0},
+                                                      static_cast<std::ptrdiff_t>(last)));
+    }
+    reveal_cursor();
+    redraw_();
+    return true;
+}
+
 bool Sidebar::key(const ui::KeyEvent& event) {
     if (event.modifiers.ctrl && !event.modifiers.alt && !event.modifiers.super) {
         switch (event.keysym) {
@@ -1148,47 +1217,27 @@ bool Sidebar::key(const ui::KeyEvent& event) {
         }
         return false;
     }
-    const std::size_t last = places_.size() - 1;
     const std::size_t at = cursor_.value_or(0);
-    const auto page =
-        static_cast<std::size_t>(std::max(1.0F, bounds_.height / (kRowHeight * scale()) - 1));
+    using Direction = NavigationRequest::Direction;
+    using Amount = NavigationRequest::Amount;
+    using Target = NavigationRequest::Target;
     switch (event.keysym) {
         case XKB_KEY_Page_Up:
-            cursor_ = at > page ? at - page : 0;
-            break;
+            return navigate({.direction = Direction::up, .amount = Amount::page});
         case XKB_KEY_Page_Down:
-            cursor_ = std::min(at + page, last);
-            break;
+            return navigate({.amount = Amount::page});
         case XKB_KEY_Up:
-            cursor_ = at > 0 ? at - 1 : 0;
-            break;
+            return navigate({.direction = Direction::up});
         case XKB_KEY_Down:
-            cursor_ = std::min(at + 1, last);
-            break;
+            return navigate({.direction = Direction::down});
         case XKB_KEY_Home:
-            cursor_ = 0;
-            break;
+            return navigate({.target = Target::first});
         case XKB_KEY_End:
-            cursor_ = last;
-            break;
+            return navigate({.target = Target::last});
         case XKB_KEY_Right:
-            if (!row_expanded(at))
-                toggle_row(at);
-            else if (at < last && depths_[at + 1] > depths_[at])
-                cursor_ = at + 1;
-            break;
+            return navigate({.direction = Direction::right});
         case XKB_KEY_Left:
-            if (row_expanded(at))
-                toggle_row(at);
-            else if (depths_[at] > 0) {
-                for (std::size_t parent = at; parent-- > 0;) {
-                    if (depths_[parent] < depths_[at]) {
-                        cursor_ = parent;
-                        break;
-                    }
-                }
-            }
-            break;
+            return navigate({.direction = Direction::left});
         case XKB_KEY_Return:
         case XKB_KEY_KP_Enter:
             choose(at);
@@ -1199,6 +1248,9 @@ bool Sidebar::key(const ui::KeyEvent& event) {
         default:
             return false;
     }
+}
+
+void Sidebar::reveal_cursor() {
     // Keep the cursor's row in sight.
     for (const Row& row : rows_) {
         if (row.place == cursor_) {
@@ -1213,8 +1265,6 @@ bool Sidebar::key(const ui::KeyEvent& event) {
             break;
         }
     }
-    redraw_();
-    return true;
 }
 
 void Sidebar::draw_drive_tooltip(ui::Renderer& renderer, const theme::Palette& palette,

@@ -1,5 +1,7 @@
 #include "rummage/core/config_edit.hpp"
 
+#include <algorithm>
+#include <charconv>
 #include <sstream>
 #include <stdexcept>
 #include <toml++/toml.hpp>
@@ -21,6 +23,19 @@ std::size_t offset(std::string_view text, toml::source_position pos) {
     }
     return at;
 }
+
+std::size_t subtree_end(std::string_view text, const toml::node& node) {
+    auto end = offset(text, node.source().end);
+    if (const auto* table = node.as_table())
+        for (const auto& [key, value] : *table) {
+            static_cast<void>(key);
+            end = std::max(end, subtree_end(text, value));
+        }
+    else if (const auto* array = node.as_array())
+        for (const auto& value : *array)
+            end = std::max(end, subtree_end(text, value));
+    return end;
+}
 }  // namespace
 
 std::string quote_config_string(std::string_view text) {
@@ -36,6 +51,37 @@ ConfigText edit_config_text(std::string text, const std::vector<ConfigEdit>& edi
             auto doc = toml::parse(text);
             if (edit.remove) {
                 auto* table = doc.at_path(edit.table).as_table();
+                if (table && edit.key.empty()) {
+                    if (table->is_inline()) {
+                        const auto bracket = edit.table.rfind('[');
+                        std::size_t index = 0;
+                        if (bracket == std::string::npos || !edit.table.ends_with(']'))
+                            throw std::runtime_error("Only array-table records can be removed");
+                        const auto number = std::string_view{edit.table}.substr(
+                            bracket + 1, edit.table.size() - bracket - 2);
+                        const auto parsed =
+                            std::from_chars(number.data(), number.data() + number.size(), index);
+                        auto* array = doc.at_path(edit.table.substr(0, bracket)).as_array();
+                        if (parsed.ec != std::errc{} ||
+                            parsed.ptr != number.data() + number.size() || !array ||
+                            index >= array->size())
+                            throw std::runtime_error("Cannot locate array-table record");
+                        const auto begin = offset(text, array->source().begin);
+                        const auto end = offset(text, array->source().end);
+                        array->erase(array->begin() + static_cast<std::ptrdiff_t>(index));
+                        std::ostringstream out;
+                        out << toml::toml_formatter{*array};
+                        text.replace(begin, end - begin, out.str());
+                        continue;
+                    }
+                    const auto begin = offset(text, table->source().begin);
+                    const auto end = subtree_end(text, *table);
+                    if (text.substr(begin, 2) != "[[")
+                        throw std::runtime_error(
+                            "Only explicit array-table records can be removed");
+                    text.erase(begin, end - begin);
+                    continue;
+                }
                 if (table && table->contains(edit.key)) {
                     if (table->is_inline()) {
                         const auto begin = offset(text, table->source().begin);

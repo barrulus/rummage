@@ -2,7 +2,9 @@
 
 #include <array>
 #include <cstdint>
+#include <deque>
 #include <map>
+#include <memory>
 #include <optional>
 #include <span>
 #include <string>
@@ -128,6 +130,22 @@ struct Shortcut {
 
     [[nodiscard]] bool matches(const ui::KeyEvent& event) const;
 };
+
+// Owning compatibility snapshot used by the keymap compiler. No global state changes
+// until both the legacy adapter and structured bindings have passed validation.
+struct LegacyShortcuts {
+    std::vector<Shortcut> entries;
+    std::deque<std::string> labels;
+};
+
+struct LegacyShortcutCompilation {
+    std::shared_ptr<LegacyShortcuts> shortcuts;
+    std::vector<std::string> errors;
+};
+
+[[nodiscard]] LegacyShortcutCompilation compile_legacy_shortcuts(
+    const std::map<std::string, std::string>& bindings, std::span<const core::Action> custom = {});
+void publish_legacy_shortcuts(std::shared_ptr<LegacyShortcuts> snapshot);
 
 // Replaces command bindings atomically. Errors leave the current bindings intact.
 // Empty strings disable a binding; an empty map restores defaults.

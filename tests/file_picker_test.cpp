@@ -265,8 +265,16 @@ TEST_CASE("picker: overwrite confirmation can be cancelled without closing picke
 }
 
 TEST_CASE("keyboard browsing: picker name input stays independent of prefix and Vim") {
+    struct RestoreKeymap {
+        ~RestoreKeymap() { static_cast<void>(views::configure_keymap({})); }
+    } restore;
+
+    core::Config config;
+    config.keyboard.vim = true;
+    config.keyboard.wrap = true;
+    REQUIRE(views::configure_keymap(config).empty());
     Fixture f;
-    f.browser.set_keyboard_config({.vim = true, .wrap = true});
+    f.browser.set_keyboard_config(config.keyboard);
     core::PickerRequest request;
     request.mode = Mode::save;
     request.name = "Untitled.txt";
@@ -926,4 +934,158 @@ TEST_CASE(
         REQUIRE(f.settle());
         CHECK_FALSE(f.result);
     }
+}
+
+TEST_CASE("picker: configured acceptance sequence consumes prefixes and accepts selected file") {
+    struct RestoreKeymap {
+        ~RestoreKeymap() { static_cast<void>(views::configure_keymap({})); }
+    } restore;
+
+    core::Config config;
+    core::BindingSpec binding;
+    binding.id = "picker-accept-sequence";
+    binding.context = "picker";
+    binding.keys = {"Super+F11", "Return"};
+    binding.invocation.command = "accept";
+    config.bindings.push_back(binding);
+    REQUIRE(views::configure_keymap(config).empty());
+    Fixture f;
+    auto picker = f.picker({});
+    REQUIRE(f.settle());
+    f.browser.picker_folder()->select_name("one.txt");
+    REQUIRE(picker->key({.keysym = XKB_KEY_F11, .text = {}, .modifiers = {.super = true}}));
+    CHECK(f.browser.key_sequence_pending());
+    CHECK_FALSE(f.result);
+    REQUIRE(picker->key({.keysym = XKB_KEY_Escape, .text = {}}));
+    CHECK_FALSE(f.browser.key_sequence_pending());
+    CHECK_FALSE(f.result);
+    picker->key({.keysym = XKB_KEY_F11, .text = {}, .modifiers = {.super = true}});
+    picker->key({.keysym = XKB_KEY_Return, .text = {}});
+    REQUIRE(f.settle([&] { return !picker->validating(); }));
+    REQUIRE(f.result);
+    CHECK(f.result->response == 0);
+    CHECK(f.result->paths == std::vector<std::string>{(f.temp.path / "one.txt").string()});
+}
+
+TEST_CASE("picker: disabling inherited acceptance keeps the picker open") {
+    struct RestoreKeymap {
+        ~RestoreKeymap() { static_cast<void>(views::configure_keymap({})); }
+    } restore;
+
+    core::Config config;
+    core::BindingSpec disabled;
+    disabled.id = "picker.accept.Ctrl+Return";
+    disabled.disabled = true;
+    config.bindings.push_back(disabled);
+    REQUIRE(views::configure_keymap(config).empty());
+    Fixture f;
+    auto picker = f.picker({});
+    REQUIRE(f.settle());
+    f.browser.picker_folder()->select_name("one.txt");
+    picker->key({.keysym = XKB_KEY_Return, .text = {}, .modifiers = {.ctrl = true}});
+    CHECK_FALSE(picker->validating());
+    CHECK_FALSE(f.result);
+    picker->key({.keysym = XKB_KEY_Escape, .text = {}});
+    REQUIRE(f.result);
+    CHECK(f.result->response == 1);
+}
+
+TEST_CASE("picker: custom focus controls preserve filename input under the Yazi preset") {
+    struct RestoreKeymap {
+        ~RestoreKeymap() { static_cast<void>(views::configure_keymap({})); }
+    } restore;
+
+    core::Config config;
+    config.keyboard.preset = "yazi";
+    core::BindingSpec binding;
+    binding.id = "picker-next";
+    binding.context = "picker";
+    binding.keys = {"Super+F10"};
+    binding.invocation.command = "focus_next";
+    config.bindings.push_back(binding);
+    REQUIRE(views::configure_keymap(config).empty());
+    Fixture f;
+    f.browser.set_keyboard_config(config.keyboard);
+    auto picker = f.picker({});
+    REQUIRE(f.settle());
+    picker->key({.keysym = XKB_KEY_F10, .text = {}, .modifiers = {.super = true}});
+    REQUIRE(picker->editing_name());
+    const auto before = f.browser.picker_folder()->cursor();
+    picker->key({.keysym = XKB_KEY_j, .text = "j"});
+    picker->key({.keysym = XKB_KEY_j, .text = "j"});
+    CHECK(picker->input_field()->text() == "jj");
+    CHECK(f.browser.picker_folder()->cursor() == before);
+    CHECK_FALSE(f.browser.key_sequence_pending());
+}
+
+TEST_CASE("picker: filename clipboard receives resolved input bindings") {
+    struct RestoreKeymap {
+        ~RestoreKeymap() { static_cast<void>(views::configure_keymap({})); }
+    } restore;
+
+    core::Config config;
+    core::BindingSpec paste;
+    paste.id = "input.paste.Ctrl+v";
+    paste.context = "input";
+    paste.keys = {"Super+F12"};
+    paste.invocation.command = "paste";
+    config.bindings.push_back(paste);
+    REQUIRE(views::configure_keymap(config).empty());
+    Fixture f;
+    core::PickerRequest request;
+    request.mode = Mode::save;
+    auto picker = f.picker(request);
+    REQUIRE(f.settle());
+    REQUIRE(picker->editing_name());
+    int clipboard_calls = 0;
+    picker->set_text_clipboard_handler([&](const rummage::ui::KeyEvent& event) {
+        if (event.keysym != XKB_KEY_v || !event.modifiers.ctrl)
+            return false;
+        ++clipboard_calls;
+        picker->paste("pasted.txt");
+        return true;
+    });
+    picker->key({.keysym = XKB_KEY_v, .text = {}, .modifiers = {.ctrl = true}});
+    CHECK(clipboard_calls == 0);
+    picker->key({.keysym = XKB_KEY_F12, .text = {}, .modifiers = {.super = true}});
+    CHECK(clipboard_calls == 1);
+    CHECK(picker->input_field()->text() == "pasted.txt");
+    config.bindings.front() = {};
+    config.bindings.front().id = "input.paste.Ctrl+v";
+    config.bindings.front().disabled = true;
+    REQUIRE(views::configure_keymap(config).empty());
+    picker->key({.keysym = XKB_KEY_v, .text = {}, .modifiers = {.ctrl = true}});
+    CHECK(clipboard_calls == 1);
+}
+
+TEST_CASE("picker: pointer press cancels prefixes before overwrite confirmation dispatch") {
+    struct RestoreKeymap {
+        ~RestoreKeymap() { static_cast<void>(views::configure_keymap({})); }
+    } restore;
+
+    core::Config config;
+    core::BindingSpec binding;
+    binding.id = "confirm-prefix";
+    binding.context = "input";
+    binding.keys = {"Super+F12", "x"};
+    binding.invocation.command = "accept";
+    config.bindings.push_back(binding);
+    REQUIRE(views::configure_keymap(config).empty());
+    Fixture f;
+    core::PickerRequest request;
+    request.mode = Mode::save;
+    request.name = "one.txt";
+    auto picker = f.picker(request);
+    REQUIRE(f.settle());
+    picker->accept();
+    REQUIRE(f.settle([&] { return !picker->validating(); }));
+    CHECK_FALSE(f.result);
+    picker->key({.keysym = XKB_KEY_F12, .text = {}, .modifiers = {.super = true}});
+    REQUIRE(f.browser.key_sequence_pending());
+    picker->pointer({.kind = rummage::ui::PointerEvent::Kind::press,
+                     .x = -10,
+                     .y = -10,
+                     .button = rummage::ui::PointerButton::right});
+    CHECK_FALSE(f.browser.key_sequence_pending());
+    CHECK_FALSE(f.result);
 }

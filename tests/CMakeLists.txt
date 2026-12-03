@@ -113,6 +113,10 @@ add_executable(rummage-tests
     motion_test.cpp
     scrollbar_test.cpp
     scroller_test.cpp
+    component_controls_test.cpp
+    keymap_test.cpp
+    rich_navigation_test.cpp
+    key_controls_test.cpp
     shortcuts_test.cpp
     sort_test.cpp
     syntax_test.cpp

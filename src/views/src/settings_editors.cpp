@@ -4,9 +4,11 @@
 #include <array>
 #include <cctype>
 #include <format>
+#include <type_traits>
 #include <xkbcommon/xkbcommon-keysyms.h>
 
 #include "rummage/core/i18n.hpp"
+#include "rummage/views/commands.hpp"
 #include "rummage/views/dialog_chrome.hpp"
 #include "rummage/views/shortcuts.hpp"
 
@@ -27,6 +29,69 @@ std::string array_text(const std::vector<std::string>& values) {
         result += core::quote_config_string(value);
     }
     return result + "]";
+}
+
+std::string arguments_text(const core::CommandInvocation& invocation) {
+    std::string result{"{"};
+    for (const auto& [name, value] : invocation.args) {
+        if (result.size() > 1)
+            result += ", ";
+        result += core::quote_config_string(name) + " = ";
+        result += std::visit(
+            [](const auto& argument) -> std::string {
+                using T = std::decay_t<decltype(argument)>;
+                if constexpr (std::is_same_v<T, std::string>)
+                    return core::quote_config_string(argument);
+                else if constexpr (std::is_same_v<T, bool>)
+                    return argument ? "true" : "false";
+                else
+                    return std::to_string(argument);
+            },
+            value);
+    }
+    return result + "}";
+}
+
+std::string binding_target(const core::CommandInvocation& invocation) {
+    const auto argument = [&](std::string_view name) -> std::string {
+        const auto found = invocation.args.find(std::string{name});
+        if (found == invocation.args.end())
+            return {};
+        const auto* value = std::get_if<std::string>(&found->second);
+        return value ? *value : std::string{};
+    };
+    if (invocation.command == "action")
+        return argument("id") == "copy_name" ? "copy_name" : "action:" + argument("id");
+    if (invocation.command == "go_to" && !argument("path").empty())
+        return "go:" + argument("path");
+    if (invocation.command == "move") {
+        const auto target = argument("target");
+        if (target == "first")
+            return "first_entry";
+        if (target == "last")
+            return "last_entry";
+        const auto amount = argument("amount");
+        const auto direction = argument("direction").empty() ? "down" : argument("direction");
+        if (target.empty() || target == "relative") {
+            if (amount.empty() || amount == "item")
+                return "move_" + direction;
+            if (amount == "page")
+                return direction == "up" ? "page_up" : "page_down";
+        }
+    }
+    return invocation.command;
+}
+
+std::string_view source_label(BindingSource source) {
+    switch (source) {
+        case BindingSource::preset:
+            return i18n::mark("Preset");
+        case BindingSource::legacy:
+            return i18n::mark("Legacy override");
+        case BindingSource::custom:
+            return i18n::mark("Custom");
+    }
+    return i18n::mark("Custom");
 }
 
 std::string_view selection_name(core::Action::Selection value) {
@@ -64,9 +129,15 @@ bool same_form(const core::Action& a, const core::Action& b) {
 SettingsEditors::SettingsEditors(Commit commit, std::function<void()> redraw)
     : commit_{std::move(commit)}, redraw_{std::move(redraw)} {}
 
+void SettingsEditors::refresh_keymap() {
+    auto result = compile_keymap(config_);
+    keymap_ = std::move(result.keymap);
+    shortcut_problems_ = std::move(result.errors);
+}
+
 void SettingsEditors::reset(const core::Config& config, bool editable) {
     config_ = config;
-    shortcut_problems_ = configure_shortcuts(config_.keybindings, config_.actions, false);
+    refresh_keymap();
     editable_ = editable;
     action_.reset();
     expanded_groups_.clear();
@@ -75,6 +146,10 @@ void SettingsEditors::reset(const core::Config& config, bool editable) {
     fresh_ = false;
     target_.clear();
     recording_.clear();
+    sequence_binding_.reset();
+    sequence_.clear();
+    restore_record_focus_ = false;
+    reveal_recording_ = false;
     pending_chord_.clear();
     error_.clear();
     search_.set_text({});
@@ -87,13 +162,16 @@ void SettingsEditors::sync(const core::Config& config, bool editable) {
     // sync also runs while drawing. Shortcut validation only depends on bindings
     // and the action IDs/labels; do not repeat it for every frame or appearance edit.
     const bool changed = config_.keybindings != config.keybindings ||
+                         config_.bindings != config.bindings ||
+                         config_.keyboard.preset != config.keyboard.preset ||
+                         config_.keyboard.vim != config.keyboard.vim ||
                          !std::ranges::equal(config_.actions, config.actions,
                                              [](const core::Action& a, const core::Action& b) {
                                                  return a.id == b.id && a.label == b.label;
                                              });
     config_ = config;
     if (changed)
-        shortcut_problems_ = configure_shortcuts(config_.keybindings, config_.actions, false);
+        refresh_keymap();
     editable_ = editable;
     if (!editable_)
         recording_.clear();
@@ -110,6 +188,8 @@ void SettingsEditors::set_page(Page page) {
     commit();
     page_ = page;
     recording_.clear();
+    sequence_binding_.reset();
+    sequence_.clear();
     search_.set_text({});
     scroll_.jump_to(0);
     clear_controls();
@@ -118,6 +198,11 @@ void SettingsEditors::set_page(Page page) {
 std::vector<std::pair<std::string, std::string>> SettingsEditors::commands(
     std::string_view query) const {
     auto result = binding_settings();
+    for (const auto& descriptor : command_catalogue())
+        if (validate_invocation({std::string{descriptor.id}, {}}).empty() &&
+            std::ranges::none_of(result,
+                                 [&](const auto& row) { return row.first == descriptor.id; }))
+            result.emplace_back(descriptor.id, i18n::tr(descriptor.label));
     for (const auto& action : core::action_registry(config_.actions)) {
         if (action.id != "copy_name")
             result.emplace_back("action:" + action.id, action.translate_label
@@ -128,6 +213,13 @@ std::vector<std::pair<std::string, std::string>> SettingsEditors::commands(
         if (name.starts_with("go:"))
             result.emplace_back(name, i18n::trf("Go to {}", name.substr(3)));
     }
+    if (keymap_)
+        for (const auto& binding : keymap_->bindings) {
+            const auto target = binding_target(binding.spec.invocation);
+            if (std::ranges::none_of(result, [&](const auto& row) { return row.first == target; }))
+                result.emplace_back(
+                    target, binding.spec.description.empty() ? target : binding.spec.description);
+        }
     const auto needle = lower(query);
     std::erase_if(result, [&](const auto& command) {
         return lower(command.first).find(needle) == std::string::npos &&
@@ -166,7 +258,9 @@ bool SettingsEditors::assign_shortcut(std::string_view target, std::optional<std
         bindings[std::string{target}] = *chord;
     else
         bindings.erase(std::string{target});
-    const auto problems = configure_shortcuts(bindings, config_.actions, false);
+    auto candidate = config_;
+    candidate.keybindings = bindings;
+    const auto problems = compile_keymap(candidate).errors;
     if (!problems.empty()) {
         error_ = problems.front();
         redraw_();
@@ -177,11 +271,180 @@ bool SettingsEditors::assign_shortcut(std::string_view target, std::optional<std
                      {});
     if (error_.empty()) {
         config_.keybindings = std::move(bindings);
-        shortcut_problems_.clear();
+        refresh_keymap();
         pending_chord_.clear();
     }
     redraw_();
     return error_.empty();
+}
+
+bool SettingsEditors::assign_binding(core::BindingSpec binding) {
+    if (!editable_)
+        return false;
+    auto candidate = config_;
+    const auto found = std::ranges::find(candidate.bindings, binding.id, &core::BindingSpec::id);
+    std::vector<core::ConfigEdit> edits;
+    std::string append;
+    if (found == candidate.bindings.end()) {
+        candidate.bindings.push_back(binding);
+        append = "\n[[bindings]]\nid = " + core::quote_config_string(binding.id) + "\n";
+        if (binding.disabled)
+            append += "disabled = true\n";
+        else
+            append += "context = " + core::quote_config_string(binding.context) +
+                      "\nkeys = " + array_text(binding.keys) +
+                      "\ncommand = " + core::quote_config_string(binding.invocation.command) +
+                      "\nargs = " + arguments_text(binding.invocation) +
+                      "\ndescription = " + core::quote_config_string(binding.description) + "\n";
+    } else {
+        const auto index = std::distance(candidate.bindings.begin(), found);
+        const auto previous = *found;
+        *found = binding;
+        const auto table = "bindings[" + std::to_string(index) + "]";
+        if (binding.disabled != previous.disabled)
+            edits.push_back({table, "disabled", binding.disabled ? "true" : "false"});
+        if (!binding.disabled) {
+            if (binding.context != previous.context)
+                edits.push_back({table, "context", core::quote_config_string(binding.context)});
+            if (binding.keys != previous.keys)
+                edits.push_back({table, "keys", array_text(binding.keys)});
+            if (binding.invocation.command != previous.invocation.command)
+                edits.push_back(
+                    {table, "command", core::quote_config_string(binding.invocation.command)});
+            if (binding.invocation.args != previous.invocation.args)
+                edits.push_back({table, "args", arguments_text(binding.invocation)});
+            if (binding.description != previous.description)
+                edits.push_back(
+                    {table, "description", core::quote_config_string(binding.description)});
+        }
+    }
+    const auto compiled = compile_keymap(candidate);
+    if (!compiled.errors.empty()) {
+        error_ = compiled.errors.front();
+        redraw_();
+        return false;
+    }
+    error_ = commit_(edits, append);
+    if (error_.empty()) {
+        config_ = std::move(candidate);
+        refresh_keymap();
+    }
+    redraw_();
+    return error_.empty();
+}
+
+bool SettingsEditors::reset_binding(std::string_view id) {
+    if (!editable_)
+        return false;
+    auto candidate = config_;
+    const auto found = std::ranges::find(candidate.bindings, id, &core::BindingSpec::id);
+    if (found == candidate.bindings.end())
+        return true;
+    const auto index = std::distance(candidate.bindings.begin(), found);
+    candidate.bindings.erase(found);
+    const auto compiled = compile_keymap(candidate);
+    if (!compiled.errors.empty()) {
+        error_ = compiled.errors.front();
+        redraw_();
+        return false;
+    }
+    error_ = commit_({{"bindings[" + std::to_string(index) + "]", "", "", true}}, {});
+    if (error_.empty()) {
+        config_ = std::move(candidate);
+        refresh_keymap();
+    }
+    redraw_();
+    return error_.empty();
+}
+
+bool SettingsEditors::disable_binding(std::string_view id) {
+    core::BindingSpec binding;
+    binding.id = id;
+    binding.disabled = true;
+    return assign_binding(std::move(binding));
+}
+
+void SettingsEditors::record_sequence(core::BindingSpec binding) {
+    if (!editable_)
+        return;
+    target_ = binding_target(binding.invocation);
+    recording_ = target_;
+    binding.disabled = false;
+    sequence_binding_ = std::move(binding);
+    restore_record_focus_ = false;
+    reveal_recording_ = true;
+    sequence_.clear();
+    pending_chord_.clear();
+    error_.clear();
+    redraw_();
+}
+
+void SettingsEditors::add_alternative(std::string_view target) {
+    core::BindingSpec binding;
+    for (std::size_t number = 1;; ++number) {
+        binding.id = "custom-" + std::to_string(number);
+        if (std::ranges::none_of(config_.bindings,
+                                 [&](const auto& item) { return item.id == binding.id; }) &&
+            (!keymap_ || std::ranges::none_of(keymap_->bindings, [&](const auto& item) {
+                return item.spec.id == binding.id;
+            })))
+            break;
+    }
+    binding.invocation.command = target;
+    if (keymap_)
+        for (const auto& existing : keymap_->bindings)
+            if (binding_target(existing.spec.invocation) == target) {
+                binding.invocation = existing.spec.invocation;
+                binding.context = existing.spec.context;
+                binding.description = existing.spec.description;
+                break;
+            }
+    if (target.starts_with("go:")) {
+        binding.invocation.command = "go_to";
+        binding.invocation.args["path"] = std::string{target.substr(3)};
+    } else if (target.starts_with("action:")) {
+        binding.invocation.command = "action";
+        binding.invocation.args["id"] = std::string{target.substr(7)};
+    }
+    record_sequence(std::move(binding));
+}
+
+bool SettingsEditors::finish_sequence() {
+    if (!sequence_binding_)
+        return false;
+    if (sequence_.empty()) {
+        error_ = i18n::tr("Record at least one key before finishing.");
+        redraw_();
+        return false;
+    }
+    auto binding = *sequence_binding_;
+    binding.keys = sequence_;
+    if (!assign_binding(std::move(binding)))
+        return false;
+    recording_.clear();
+    sequence_binding_.reset();
+    sequence_.clear();
+    restore_record_focus_ = true;
+    reveal_recording_ = false;
+    redraw_();
+    return true;
+}
+
+void SettingsEditors::cancel_sequence() {
+    restore_record_focus_ = sequence_binding_.has_value();
+    reveal_recording_ = false;
+    recording_.clear();
+    sequence_binding_.reset();
+    sequence_.clear();
+    error_.clear();
+    redraw_();
+}
+
+void SettingsEditors::record_escape() {
+    if (sequence_binding_ && sequence_.size() < core::kMaximumSequenceLength) {
+        sequence_.push_back("Escape");
+        redraw_();
+    }
 }
 
 void SettingsEditors::focus_shortcut(std::string_view target) {
@@ -192,16 +455,15 @@ void SettingsEditors::focus_shortcut(std::string_view target) {
     redraw_();
 }
 
-void SettingsEditors::dismiss() {
-    recording_.clear();
-    redraw_();
-}
+void SettingsEditors::dismiss() { cancel_sequence(); }
 
 void SettingsEditors::record_shortcut(std::string target) {
     if (!editable_)
         return;
     target_ = std::move(target);
     recording_ = target_;
+    sequence_binding_.reset();
+    sequence_.clear();
     pending_chord_.clear();
     error_.clear();
     redraw_();
@@ -302,7 +564,7 @@ bool SettingsEditors::update_action(const core::Action& action) {
         config_.actions.push_back(action);
     else
         *accepted = action;
-    shortcut_problems_ = configure_shortcuts(config_.keybindings, config_.actions, false);
+    refresh_keymap();
     action_ = action;
     fresh_ = false;
     if (id_.text() != action.id)
@@ -334,13 +596,13 @@ bool SettingsEditors::commit_form() {
 
 bool SettingsEditors::commit() {
     // Rejected recordings remain visible until explicitly discarded or replaced.
-    if (!pending_chord_.empty())
+    if (!pending_chord_.empty() || sequence_binding_)
         return false;
     return commit_form();
 }
 
 bool SettingsEditors::has_drafts() const {
-    if (!pending_chord_.empty())
+    if (!pending_chord_.empty() || sequence_binding_)
         return true;
     if (!action_)
         return false;
@@ -350,6 +612,8 @@ bool SettingsEditors::has_drafts() const {
 
 void SettingsEditors::discard() {
     recording_.clear();
+    sequence_binding_.reset();
+    sequence_.clear();
     pending_chord_.clear();
     error_.clear();
     if (action_) {
@@ -397,7 +661,17 @@ void SettingsEditors::activate(Control control) {
             clear_controls();
             break;
         case Operation::record:
-            record_shortcut(control.value);
+            if (keymap_) {
+                const auto found =
+                    std::ranges::find_if(keymap_->bindings, [&](const auto& binding) {
+                        return binding_target(binding.spec.invocation) == control.value;
+                    });
+                if (found != keymap_->bindings.end()) {
+                    record_sequence(found->spec);
+                    break;
+                }
+            }
+            add_alternative(control.value);
             break;
         case Operation::reset:
             assign_shortcut(control.value, std::nullopt);
@@ -455,10 +729,55 @@ void SettingsEditors::activate(Control control) {
             if (core::expand_folder_path(folder_.text()).empty())
                 error_ = i18n::tr("Enter an absolute folder path or a path starting with ~/");
             else
-                record_shortcut("go:" + folder_.text());
+                add_alternative("go:" + folder_.text());
             break;
         case Operation::discard:
             discard();
+            break;
+        case Operation::add_alternative:
+            add_alternative(control.value);
+            break;
+        case Operation::edit_binding:
+            if (keymap_)
+                for (const auto& binding : keymap_->bindings)
+                    if (binding.spec.id == control.value) {
+                        record_sequence(binding.spec);
+                        break;
+                    }
+            break;
+        case Operation::reset_binding:
+            reset_binding(control.value);
+            break;
+        case Operation::disable_binding:
+            disable_binding(control.value);
+            break;
+        case Operation::finish_sequence:
+            finish_sequence();
+            break;
+        case Operation::cancel_sequence:
+            cancel_sequence();
+            break;
+        case Operation::record_escape:
+            record_escape();
+            break;
+        case Operation::remove_stroke:
+            if (!sequence_.empty())
+                sequence_.pop_back();
+            error_.clear();
+            break;
+        case Operation::binding_context:
+            if (sequence_binding_) {
+                constexpr std::array<std::string_view, 11> contexts{
+                    "files", "columns", "grid",  "details",  "sidebar", "preview",
+                    "menu",  "picker",  "input", "terminal", "global"};
+                const auto found = std::ranges::find(contexts, sequence_binding_->context);
+                const auto index =
+                    found == contexts.end()
+                        ? 0
+                        : (static_cast<std::size_t>(std::distance(contexts.begin(), found)) + 1) %
+                              contexts.size();
+                sequence_binding_->context = contexts[index];
+            }
             break;
     }
     redraw_();
@@ -493,6 +812,27 @@ void SettingsEditors::reveal_focus() {
 }
 
 bool SettingsEditors::key(const ui::KeyEvent& event) {
+    if (sequence_binding_) {
+        if (event.repeat)
+            return true;
+        if (event.keysym == XKB_KEY_Escape && event.modifiers.alt) {
+            record_escape();
+        } else if (event.keysym == XKB_KEY_Escape) {
+            cancel_sequence();
+        } else if ((event.keysym == XKB_KEY_Return || event.keysym == XKB_KEY_KP_Enter) &&
+                   event.modifiers.ctrl) {
+            finish_sequence();
+        } else if (const auto chord = chord_for(event)) {
+            if (sequence_.size() >= core::kMaximumSequenceLength)
+                error_ = i18n::tr("A sequence can contain at most eight keys.");
+            else {
+                sequence_.push_back(*chord);
+                error_.clear();
+            }
+            redraw_();
+        }
+        return true;
+    }
     if (!recording_.empty()) {
         if (event.keysym == XKB_KEY_Escape) {
             recording_.clear();
@@ -667,6 +1007,7 @@ void SettingsEditors::draw(ui::Renderer& renderer, const ui::Rect& body,
     const float width = std::max(1.0F, body.width - 36);
     const float drawn_offset = scroll_.offset();
     float y = body.y + 8 - drawn_offset;
+    std::optional<float> recording_top;
     const auto accent = theme::readable_foreground(palette.primary, palette.surface_container_high);
     const auto matches_focus = [&](const Control& control) {
         return focused_control && control.operation == focused_control->operation &&
@@ -806,6 +1147,36 @@ void SettingsEditors::draw(ui::Renderer& renderer, const ui::Rect& body,
         y += 42;
     };
     const auto chord = [&](const std::string& target) {
+        if (keymap_) {
+            const auto browsing = [](std::string_view context) {
+                return context == "files" || context == "columns" || context == "grid" ||
+                       context == "details" || context == "sidebar";
+            };
+            const bool browsing_command =
+                std::ranges::any_of(keymap_->bindings, [&](const auto& binding) {
+                    return binding_target(binding.spec.invocation) == target &&
+                           browsing(binding.spec.context);
+                });
+            std::vector<std::string> alternatives;
+            for (const auto& binding : keymap_->bindings) {
+                if (binding_target(binding.spec.invocation) != target ||
+                    (browsing_command && !browsing(binding.spec.context)))
+                    continue;
+                const auto keys = format_key_sequence(binding.spec.keys);
+                if (std::ranges::find(alternatives, keys) == alternatives.end())
+                    alternatives.push_back(keys);
+            }
+            if (!alternatives.empty()) {
+                std::string result;
+                for (const auto& keys : alternatives) {
+                    if (!result.empty())
+                        result += " / ";
+                    result += i18n::keys(keys);
+                }
+                return result;
+            }
+            return std::string{"—"};
+        }
         if (const auto found = config_.keybindings.find(target); found != config_.keybindings.end())
             return found->second.empty() ? std::string{i18n::tr("Disabled")}
                                          : i18n::keys(found->second);
@@ -863,6 +1234,22 @@ void SettingsEditors::draw(ui::Renderer& renderer, const ui::Rect& body,
         text(i18n::trf("Shortcut: {}", chord(target)));
         // Action forms can scroll far beyond their title. Keep recording feedback beside
         // the focused controls so entering capture mode never looks like a silent no-op.
+        if (sequence_binding_ && recording_ == target) {
+            recording_top = y - body.y + drawn_offset;
+            text(i18n::tr("Press keys in order. Ctrl+Enter finishes; Escape cancels."));
+            text(i18n::tr("Alt+Escape records Escape. Held keys are ignored."), true);
+            text(sequence_.empty() ? std::string{i18n::tr("Waiting for a key…")}
+                                   : i18n::keys(format_key_sequence(sequence_)));
+            button(i18n::trf("Context: {}", sequence_binding_->context),
+                   Operation::binding_context);
+            buttons({{i18n::tr("Finish recording"), Operation::finish_sequence},
+                     {i18n::tr("Cancel recording"), Operation::cancel_sequence},
+                     {i18n::tr("Record Escape"), Operation::record_escape},
+                     {i18n::tr("Remove last key"), Operation::remove_stroke}});
+            if (!error_.empty())
+                text(error_);
+            return;
+        }
         if (recording_ == target)
             text(i18n::tr("Press a shortcut now. Escape cancels."));
         else if (target_ == target && !pending_chord_.empty()) {
@@ -874,6 +1261,20 @@ void SettingsEditors::draw(ui::Renderer& renderer, const ui::Rect& body,
                  {i18n::tr("Reset shortcut to default"), Operation::reset},
                  {i18n::tr("Disable shortcut"), Operation::disable}},
                 target);
+        button(i18n::tr("Add alternative sequence"), Operation::add_alternative, target);
+        if (keymap_)
+            for (const auto& current : keymap_->bindings) {
+                if (binding_target(current.spec.invocation) != target)
+                    continue;
+                text(i18n::keys(format_key_sequence(current.spec.keys)) + " · " +
+                     current.spec.context + " · " +
+                     std::string{i18n::tr(source_label(current.source))});
+                text(current.spec.id, true);
+                buttons({{i18n::tr("Replace sequence"), Operation::edit_binding},
+                         {i18n::tr("Disable this binding"), Operation::disable_binding},
+                         {i18n::tr("Reset this binding"), Operation::reset_binding}},
+                        current.spec.id);
+            }
         y += 8;
     };
     if (!error_.empty() && pending_chord_.empty())
@@ -894,10 +1295,16 @@ void SettingsEditors::draw(ui::Renderer& renderer, const ui::Rect& body,
                 label = i18n::tr(entry->action);
             text(label);
             y += 8;
-            binding(target_);
             button(i18n::tr("Back to commands"), Operation::back, {}, false);
+            binding(target_);
         } else {
             field(i18n::tr("Search commands"), search_, false);
+            if (keymap_ && !keymap_->disabled.empty() &&
+                group("disabled-bindings", i18n::tr("Disabled bindings"), false))
+                for (const auto& disabled : keymap_->disabled) {
+                    text(disabled.id);
+                    button(i18n::tr("Reset this binding"), Operation::reset_binding, disabled.id);
+                }
 
             struct CommandRow {
                 std::string target, label, group;
@@ -1018,6 +1425,21 @@ void SettingsEditors::draw(ui::Renderer& renderer, const ui::Rect& body,
     }
     const float content = y + drawn_offset - body.y;
     scroll_.set_extent(content, body.height);
+    if (reveal_recording_ && recording_top) {
+        reveal_recording_ = false;
+        scroll_.jump_to(std::max(0.0F, *recording_top - 8));
+    }
+    if (restore_record_focus_) {
+        restore_record_focus_ = false;
+        const auto record = std::ranges::find_if(controls_, [&](const auto& control) {
+            return control.operation == Operation::record && control.value == target_;
+        });
+        if (record != controls_.end()) {
+            focus_ = static_cast<int>(std::distance(controls_.begin(), record));
+            reveal_focus();
+            redraw_();
+        }
+    }
     if (focus_ >= 0 && focused_control) {
         const auto& rect = controls_[static_cast<std::size_t>(focus_)].bounds;
         const float top = rect.y - body.y + drawn_offset;

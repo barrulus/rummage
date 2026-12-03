@@ -866,6 +866,50 @@ void ColumnView::scroll(const ui::PointerEvent& event, Clock::time_point now) {
     redraw_();
 }
 
+bool ColumnView::enter_directory() {
+    const auto before = focused_folder();
+    if (!before || before->is_external_collection())
+        return false;
+    go_right();
+    return focused_folder() != before;
+}
+
+bool ColumnView::parent_directory() {
+    const auto before = focused_folder();
+    if (!before)
+        return false;
+    go_left();
+    return focused_folder() != before;
+}
+
+bool ColumnView::navigate(const NavigationRequest& request) {
+    if (columns_.empty())
+        return false;
+    auto& column = *columns_[focus_].column;
+    auto& folder = column.folder();
+    using Target = NavigationRequest::Target;
+    if (request.target == Target::first)
+        folder.set_cursor(0, request.selection);
+    else if (request.target == Target::last)
+        folder.set_cursor(std::numeric_limits<std::size_t>::max(), request.selection);
+    else if (request.target != Target::relative)
+        folder.set_cursor(
+            viewport_row(request.target, column.scroller().offset(), column.rows_area().height,
+                         column.size().row, folder.entries().size()),
+            request.selection);
+    else if (request.direction == NavigationRequest::Direction::left)
+        go_left();
+    else if (request.direction == NavigationRequest::Direction::right)
+        go_right();
+    else
+        folder.move_cursor(
+            navigation_distance(request, column.rows_area().height, column.size().row),
+            request.selection,
+            request.amount == NavigationRequest::Amount::item && wrap_navigation_);
+    redraw_();
+    return true;
+}
+
 bool ColumnView::key(const ui::KeyEvent& event, Clock::time_point /*now*/) {
     if (columns_.empty()) {
         return false;

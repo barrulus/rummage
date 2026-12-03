@@ -166,6 +166,7 @@ public:
     void set_order(const fs::SortOrder& order);
 
     void set_entry_filter(fs::Listing::Predicate filter) {
+        end_visual();
         if (!collection_)
             model_.set_predicate(std::move(filter));
     }
@@ -213,6 +214,22 @@ public:
 
     // The same for several (pasted files): the cursor on the first, all of them selected.
     void expect_names(const std::vector<std::string>& names);
+
+    // Visual ranges always start from this snapshot, so reversing direction restores it.
+    bool begin_visual(bool deselect = false);
+    void end_visual();
+
+    [[nodiscard]] bool visual_active() const noexcept { return !visual_anchor_.empty(); }
+
+    [[nodiscard]] bool visual_deselecting() const noexcept { return visual_deselect_; }
+
+    // Literal substring matching uses the same Unicode case folding as type-to-jump.
+    void set_find_query(std::string query);
+
+    [[nodiscard]] const std::string& find_query() const noexcept { return find_query_; }
+
+    [[nodiscard]] std::vector<std::size_t> find_matches() const;
+    bool find_next(bool backwards = false, bool include_current = false);
 
     void select_all();
 
@@ -345,6 +362,10 @@ private:
     Reveal reveal_{Reveal::none};
     std::unordered_set<std::string> selected_;
     std::uint64_t selection_revision_{0};
+    std::string visual_anchor_;
+    std::unordered_set<std::string> visual_baseline_;
+    bool visual_deselect_{false};
+    std::string find_query_;
     std::string anchor_;                               // where a Shift range starts
     mutable std::optional<SelectionSummary> summary_;  // computed on demand
 

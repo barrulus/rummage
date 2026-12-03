@@ -8,6 +8,8 @@
 
 #include "rummage/core/config.hpp"
 #include "rummage/core/i18n.hpp"
+#include "rummage/views/commands.hpp"
+#include "rummage/views/keymap.hpp"
 
 namespace rummage::views {
 namespace {
@@ -401,19 +403,22 @@ constexpr std::array kShortcuts{
              .action = i18n::mark("Select or unselect"),
              .scope = scope::kViews,
              .modifiers = kCtrl,
-             .keysyms = {XKB_KEY_space}},
+             .keysyms = {XKB_KEY_space},
+             .binding_id = "toggle_selection"},
     Shortcut{.group = i18n::mark("Selecting"),
              .keys = "Ctrl+A",
              .action = i18n::mark("Select all"),
              .scope = scope::kViews,
              .modifiers = kCtrl,
-             .keysyms = {XKB_KEY_a, XKB_KEY_A}},
+             .keysyms = {XKB_KEY_a, XKB_KEY_A},
+             .binding_id = "select_all"},
     Shortcut{.group = i18n::mark("Selecting"),
              .keys = "Ctrl+Shift+I",
              .action = i18n::mark("Invert the selection"),
              .scope = scope::kViews,
              .modifiers = kCtrlShift,
-             .keysyms = {XKB_KEY_i, XKB_KEY_I}},
+             .keysyms = {XKB_KEY_i, XKB_KEY_I},
+             .binding_id = "invert_selection"},
     Shortcut{.group = i18n::mark("Selecting"),
              .keys = "Ctrl+S",
              .action = i18n::mark("Select by name (*.ORF)"),
@@ -768,12 +773,8 @@ constexpr std::array kShortcuts{
              .keysyms = {XKB_KEY_c, XKB_KEY_C}},
 };
 
-struct Bindings {
-    std::vector<Shortcut> entries{kShortcuts.begin(), kShortcuts.end()};
-    std::deque<std::string> labels;
-};
-
-Bindings active;
+std::shared_ptr<LegacyShortcuts> active = std::make_shared<LegacyShortcuts>(
+    LegacyShortcuts{.entries = {kShortcuts.begin(), kShortcuts.end()}, .labels = {}});
 
 std::optional<std::size_t> binding_index(std::string_view name) {
     Command command = Command::none;
@@ -927,12 +928,6 @@ std::optional<std::size_t> binding_index(std::string_view name) {
             return i;
         if (command != Command::none && entry.command == command)
             return i;
-        if (name == "invert_selection" && entry.action == "Invert the selection")
-            return i;
-        if (name == "select_all" && entry.action == "Select all")
-            return i;
-        if (name == "toggle_selection" && entry.action == "Select or unselect")
-            return i;
     }
     return std::nullopt;
 }
@@ -987,9 +982,9 @@ bool Shortcut::matches(const ui::KeyEvent& event) const {
            std::ranges::find(keysyms, event.keysym) != keysyms.end();
 }
 
-std::vector<std::string> configure_shortcuts(const std::map<std::string, std::string>& bindings,
-                                             std::span<const core::Action> custom, bool apply) {
-    Bindings next;
+LegacyShortcutCompilation compile_legacy_shortcuts(
+    const std::map<std::string, std::string>& bindings, std::span<const core::Action> custom) {
+    LegacyShortcuts next{.entries = {kShortcuts.begin(), kShortcuts.end()}, .labels = {}};
     for (const auto& action : core::action_registry(custom)) {
         if (action.id == "copy_name")
             continue;
@@ -1134,9 +1129,21 @@ std::vector<std::string> configure_shortcuts(const std::map<std::string, std::st
                                              existing.action));
         }
     }
-    if (errors.empty() && apply)
-        active = std::move(next);
-    return errors;
+    return {
+        .shortcuts = errors.empty() ? std::make_shared<LegacyShortcuts>(std::move(next)) : nullptr,
+        .errors = std::move(errors)};
+}
+
+void publish_legacy_shortcuts(std::shared_ptr<LegacyShortcuts> snapshot) {
+    active = std::move(snapshot);
+}
+
+std::vector<std::string> configure_shortcuts(const std::map<std::string, std::string>& bindings,
+                                             std::span<const core::Action> custom, bool apply) {
+    core::Config config;
+    config.keybindings = bindings;
+    config.actions.assign(custom.begin(), custom.end());
+    return configure_keymap(config, apply);
 }
 
 std::optional<Shortcut> default_shortcut(std::string_view target) {
@@ -1259,7 +1266,7 @@ std::vector<std::pair<std::string, std::string>> binding_settings() {
 
 ui::KeyEvent view_key_event(const ui::KeyEvent& event) {
     for (std::size_t i = 0; i < kShortcuts.size(); ++i) {
-        const auto& entry = active.entries[i];
+        const auto& entry = active->entries[i];
         if (entry.movement && entry.matches(event)) {
             auto translated = event;
             translated.keysym = entry.view_symbol;
@@ -1269,8 +1276,8 @@ ui::KeyEvent view_key_event(const ui::KeyEvent& event) {
         }
         if (entry.command == Command::none && (entry.scope & scope::kViews) != 0 &&
             entry.matches(event) &&
-            (entry.action == "Select all" || entry.action == "Select or unselect" ||
-             entry.action == "Invert the selection")) {
+            (entry.binding_id == "select_all" || entry.binding_id == "toggle_selection" ||
+             entry.binding_id == "invert_selection")) {
             auto translated = event;
             translated.keysym = kShortcuts[i].keysyms[0];
             translated.modifiers = kShortcuts[i].modifiers;
@@ -1280,20 +1287,51 @@ ui::KeyEvent view_key_event(const ui::KeyEvent& event) {
     return event;
 }
 
-std::span<const Shortcut> shortcuts() { return active.entries; }
+std::span<const Shortcut> shortcuts() { return active->entries; }
 
 std::string keys_for_binding(std::string_view id) {
-    const auto index = binding_index(id);
-    return index ? std::string{active.entries[*index].keys} : std::string{};
+    const auto map = active_keymap();
+    if (!map)
+        return {};
+    std::string result;
+    std::vector<std::string> seen;
+    for (const auto& binding : map->bindings) {
+        // Menus and the command palette present file commands. Component-local
+        // text controls with the same semantic name are independent bindings.
+        if (binding.spec.context == "input" || binding.spec.context == "menu" ||
+            binding.spec.context == "picker" || binding.spec.context == "terminal" ||
+            binding.spec.context == "preview")
+            continue;
+        const bool legacy_id =
+            binding.spec.id.starts_with(binding.spec.context + "." + std::string{id} + ".");
+        if (binding.spec.invocation.command != id && !legacy_id)
+            continue;
+        // The modifier variants of legacy movement are described by selection help,
+        // rather than making every menu label list four versions of each arrow.
+        if (binding.legacy_selection_modifiers &&
+            (binding.view_modifiers.ctrl || binding.view_modifiers.shift))
+            continue;
+        const auto keys = format_key_sequence(binding.spec.keys);
+        if (std::ranges::find(seen, keys) != seen.end())
+            continue;
+        seen.push_back(keys);
+        if (!result.empty())
+            result += "  ";
+        result += keys;
+    }
+    return result;
 }
 
 std::string keys_for(Command command) {
-    const auto it = std::ranges::find(active.entries, command, &Shortcut::command);
-    return it == active.entries.end() ? std::string{} : std::string{it->keys};
+    for (const auto& descriptor : command_catalogue()) {
+        if (descriptor.legacy_command == command && command != Command::none)
+            return keys_for_binding(descriptor.id);
+    }
+    return {};
 }
 
 Command command_for(const ui::KeyEvent& event) {
-    for (const Shortcut& shortcut : active.entries) {
+    for (const Shortcut& shortcut : active->entries) {
         if (shortcut.command != Command::none && shortcut.matches(event)) {
             return shortcut.command;
         }
@@ -1302,7 +1340,7 @@ Command command_for(const ui::KeyEvent& event) {
 }
 
 std::string action_for(const ui::KeyEvent& event) {
-    for (const auto& entry : active.entries) {
+    for (const auto& entry : active->entries) {
         if (!entry.action_id.empty() && entry.folder_path.empty() && entry.matches(event)) {
             return std::string{entry.action_id};
         }
@@ -1311,12 +1349,37 @@ std::string action_for(const ui::KeyEvent& event) {
 }
 
 std::string keys_for_action(std::string_view id) {
-    const auto found = std::ranges::find(active.entries, id, &Shortcut::action_id);
-    return found == active.entries.end() ? std::string{} : std::string{found->keys};
+    const auto map = active_keymap();
+    if (!map)
+        return {};
+    std::vector<std::string> seen;
+    std::string result;
+    for (const auto& binding : map->bindings) {
+        if (binding.spec.context == "input" || binding.spec.context == "menu" ||
+            binding.spec.context == "picker" || binding.spec.context == "terminal" ||
+            binding.spec.context == "preview")
+            continue;
+        if (binding.spec.invocation.command != "action")
+            continue;
+        const auto found = binding.spec.invocation.args.find("id");
+        if (found == binding.spec.invocation.args.end())
+            continue;
+        const auto* action = std::get_if<std::string>(&found->second);
+        if (!action || *action != id)
+            continue;
+        const auto keys = format_key_sequence(binding.spec.keys);
+        if (std::ranges::find(seen, keys) != seen.end())
+            continue;
+        seen.push_back(keys);
+        if (!result.empty())
+            result += "  ";
+        result += keys;
+    }
+    return result;
 }
 
 std::string folder_for(const ui::KeyEvent& event) {
-    for (const auto& entry : active.entries) {
+    for (const auto& entry : active->entries) {
         if (!entry.folder_path.empty() && entry.matches(event))
             return std::string{entry.folder_path};
     }
@@ -1324,7 +1387,7 @@ std::string folder_for(const ui::KeyEvent& event) {
 }
 
 bool listed(const ui::KeyEvent& event, std::uint16_t where) {
-    return std::ranges::any_of(active.entries, [&](const Shortcut& shortcut) {
+    return std::ranges::any_of(active->entries, [&](const Shortcut& shortcut) {
         return (shortcut.scope & where) != 0U && shortcut.matches(event);
     });
 }

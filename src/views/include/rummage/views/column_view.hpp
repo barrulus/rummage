@@ -27,6 +27,7 @@
 #include "rummage/views/edit_slot.hpp"
 #include "rummage/views/info_pane.hpp"
 #include "rummage/views/list_size.hpp"
+#include "rummage/views/navigation.hpp"
 
 namespace rummage::views {
 
@@ -141,6 +142,9 @@ public:
     void pointer(const ui::PointerEvent& event, Clock::time_point now);
     // false when event is not one of its keys.
     bool key(const ui::KeyEvent& event, Clock::time_point now);
+    bool navigate(const NavigationRequest& request);
+    bool enter_directory();
+    bool parent_directory();
 
     // Called on a double click on a file (not a folder): the browser opens the selection.
     void set_open_handler(std::function<void()> open) { open_ = std::move(open); }

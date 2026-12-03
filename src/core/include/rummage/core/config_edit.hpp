@@ -8,6 +8,7 @@ namespace rummage::core {
 
 struct ConfigEdit {
     // TOML path to a table (including e.g. actions[0]), literal key, and TOML value.
+    // remove with an empty key removes an entire array-table record, including an inline one.
     std::string table, key, value;
     bool remove{false};
 };

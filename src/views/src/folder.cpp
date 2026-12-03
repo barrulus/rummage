@@ -12,6 +12,7 @@
 #include "rummage/fs/name_pattern.hpp"
 #include "rummage/picture/load.hpp"
 #include "rummage/platform/extensions.hpp"
+#include "rummage/views/fuzzy.hpp"
 
 namespace rummage::views {
 
@@ -286,6 +287,7 @@ void Folder::set_order(const fs::SortOrder& order) {
     if (order == this->order()) {
         return;  // already so: no re-sort, no jump
     }
+    end_visual();
     if (collection_) {
         collection_order_ = order;
         redraw_();
@@ -413,6 +415,10 @@ void Folder::on_change(const fs::ModelChange& change) {
         if (from == anchor_) {
             anchor_ = to;
         }
+        if (from == visual_anchor_)
+            visual_anchor_ = to;
+        if (visual_baseline_.erase(from) > 0)
+            visual_baseline_.insert(to);
     }
 
     const bool had_cursor = !cursor_name_.empty();
@@ -446,6 +452,17 @@ void Folder::on_change(const fs::ModelChange& change) {
         }
         selected_ = std::move(present);
     }
+    if (visual_active() && !change.metadata_only) {
+        std::unordered_set<std::string_view> present;
+        present.reserve(list.size());
+        for (const auto& entry : list)
+            present.insert(entry.key());
+        if (!present.contains(visual_anchor_))
+            end_visual();
+        else
+            std::erase_if(visual_baseline_,
+                          [&](const auto& key) { return !present.contains(key); });
+    }
     if (had_cursor || had_selection) {
         selection_changed(false);  // Metadata/scan updates do not replay selection feedback.
     } else {
@@ -457,6 +474,7 @@ void Folder::set_cursor(std::optional<std::size_t> index, SelectMode mode) {
     cursor_expected_ = false;
     const std::vector<fs::Entry>& list = entries();
     if (!index || list.empty()) {
+        end_visual();
         reveal_ = Reveal::none;
         if (cursor_name_.empty() && selected_.empty()) {
             return;
@@ -470,6 +488,24 @@ void Folder::set_cursor(std::optional<std::size_t> index, SelectMode mode) {
     }
     const std::size_t target = std::min(*index, list.size() - 1);
     const std::string& name = list[target].key();
+    if (visual_active() && mode != SelectMode::toggle) {
+        const auto anchor = std::ranges::find(list, visual_anchor_, &fs::Entry::key);
+        if (anchor != list.end()) {
+            const auto from = static_cast<std::size_t>(anchor - list.begin());
+            selected_ = visual_baseline_;
+            for (auto i = std::min(from, target); i <= std::max(from, target); ++i) {
+                if (visual_deselect_)
+                    selected_.erase(list[i].key());
+                else
+                    selected_.insert(list[i].key());
+            }
+            mode = SelectMode::keep;
+        } else {
+            end_visual();
+        }
+    } else if (mode == SelectMode::toggle) {
+        end_visual();
+    }
     switch (mode) {
         case SelectMode::replace:
             selected_ = {name};
@@ -503,6 +539,7 @@ void Folder::set_cursor(std::optional<std::size_t> index, SelectMode mode) {
 }
 
 void Folder::press(std::optional<std::size_t> index, SelectMode mode) {
+    end_visual();
     press_pending_ = false;
     if (index && *index < entries().size() && mode == SelectMode::replace && selected_.size() > 1 &&
         selected_.contains(entries()[*index].key())) {
@@ -514,6 +551,7 @@ void Folder::press(std::optional<std::size_t> index, SelectMode mode) {
 }
 
 void Folder::select_band(const std::vector<std::string>& base, std::span<const std::size_t> rows) {
+    end_visual();
     press_pending_ = false;
     std::unordered_set<std::string> chosen{base.begin(), base.end()};
     const std::vector<fs::Entry>& list = entries();
@@ -598,7 +636,71 @@ void Folder::select_name(std::string name) {
     selection_changed();
 }
 
+bool Folder::begin_visual(bool deselect) {
+    if (entries().empty())
+        return false;
+    if (!cursor_index_)
+        set_cursor(0, SelectMode::keep);
+    visual_anchor_ = cursor_name_;
+    visual_baseline_ = selected_;
+    visual_deselect_ = deselect;
+    set_cursor(cursor_index_, SelectMode::keep);
+    return true;
+}
+
+void Folder::end_visual() {
+    if (!visual_active())
+        return;
+    visual_anchor_.clear();
+    visual_baseline_.clear();
+    visual_deselect_ = false;
+    redraw_();
+}
+
+void Folder::set_find_query(std::string query) {
+    find_query_ = std::move(query);
+    redraw_();
+}
+
+std::vector<std::size_t> Folder::find_matches() const {
+    std::vector<std::size_t> matches;
+    if (find_query_.empty())
+        return matches;
+    const auto& list = entries();
+    for (std::size_t i = 0; i < list.size(); ++i)
+        if (filename_contains(list[i].label(), find_query_))
+            matches.push_back(i);
+    return matches;
+}
+
+bool Folder::find_next(bool backwards, bool include_current) {
+    const auto matches = find_matches();
+    if (matches.empty())
+        return false;
+    std::size_t target = backwards ? matches.back() : matches.front();
+    if (cursor_index_) {
+        if (backwards) {
+            for (auto it = matches.rbegin(); it != matches.rend(); ++it) {
+                if (*it < *cursor_index_ || (include_current && *it == *cursor_index_)) {
+                    target = *it;
+                    break;
+                }
+            }
+        } else {
+            for (const auto index : matches) {
+                if (index > *cursor_index_ || (include_current && index == *cursor_index_)) {
+                    target = index;
+                    break;
+                }
+            }
+        }
+    }
+    set_cursor(target);
+    return true;
+}
+
 void Folder::select_all() {
+    end_visual();
     const std::vector<fs::Entry>& list = entries();
     if (list.empty()) {
         return;
@@ -615,6 +717,7 @@ void Folder::select_all() {
 }
 
 void Folder::invert_selection() {
+    end_visual();
     const std::vector<fs::Entry>& list = entries();
     if (list.empty()) {
         return;
@@ -657,6 +760,7 @@ std::vector<std::size_t> Folder::matching(const std::string& glob) const {
 }
 
 void Folder::select_rows(std::span<const std::size_t> rows, bool add) {
+    end_visual();
     const std::vector<fs::Entry>& list = entries();
     std::unordered_set<std::string> chosen;
     if (add) {
@@ -688,6 +792,8 @@ void Folder::select_rows(std::span<const std::size_t> rows, bool add) {
 }
 
 void Folder::set_show_hidden(bool show, bool keep_cursor) {
+    if (show != shows_hidden())
+        end_visual();
     // The search backend controls traversal of hidden paths, including hidden parents.
     // A view adopting this collection must not independently hide matched basenames.
     if (is_search())
@@ -725,6 +831,10 @@ void Folder::set_show_hidden(bool show, bool keep_cursor) {
 }
 
 void Folder::collapse_selection() {
+    if (visual_active()) {
+        end_visual();
+        return;
+    }
     selected_.clear();
     if (cursor_index_) {
         selected_.insert(cursor_name_);

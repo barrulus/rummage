@@ -8,6 +8,7 @@
 
 #include "draw_helpers.hpp"
 #include "rummage/core/i18n.hpp"
+#include "rummage/views/component_controls.hpp"
 
 namespace rummage::views {
 namespace {
@@ -187,7 +188,12 @@ FilePicker::FilePicker(Browser& browser, core::PickerRequest request,
       menu_{redraw_},
       confirm_{redraw_},
       controls_(6 + request_.choices.size()) {
+    browser_.set_picker_mode(true);
     browser_.set_panes_enabled(false);
+    browser_.set_picker_control_handler([this](const core::CommandInvocation& invocation) {
+        if (const auto event = component_key_event(InputComponent::picker, invocation, {}))
+            control_key(*event);
+    });
     focus_ = request_.mode == Mode::save ? 1 : 0;
     if (focus_ == 1) {
         set_name(request_.name);
@@ -217,6 +223,8 @@ FilePicker::FilePicker(Browser& browser, core::PickerRequest request,
 }
 
 FilePicker::~FilePicker() {
+    browser_.set_picker_control_handler({});
+    browser_.cancel_key_sequence();
     validation_.cancel();
     browser_.set_pattern_selection_enabled(true);
     if (terminal_cancel_)
@@ -524,10 +532,26 @@ void FilePicker::activate(int control, bool keyboard) {
 }
 
 bool FilePicker::key(const ui::KeyEvent& event) {
-    if (confirm_.key(event) || menu_.key(event)) {
+    const auto now = Browser::Clock::now();
+    if (confirm_.is_open()) {
+        if (const auto mapped = browser_.resolve_component_key(event, InputComponent::input, now))
+            confirm_.key(*mapped);
         return true;
     }
-    const auto command = command_for(event);
+    if (menu_.is_open()) {
+        if (const auto mapped = browser_.resolve_component_key(event, InputComponent::menu, now))
+            menu_.key(*mapped);
+        return true;
+    }
+    if (browser_.key_sequence_pending()) {
+        if (focus_ == 0)
+            return browser_.key(event, now);
+        const auto component = focus_ == 1 ? InputComponent::input : InputComponent::picker;
+        if (const auto mapped = browser_.resolve_component_key(event, component, now))
+            control_key(*mapped);
+        return true;
+    }
+    const auto command = browser_.owner_command(event);
     if (!browser_.has_overlay() &&
         (command == Command::filter_names || command == Command::new_folder ||
          command == Command::select_pattern || command == Command::edit_path ||
@@ -548,16 +572,28 @@ bool FilePicker::key(const ui::KeyEvent& event) {
         }
         browser_.blur_filter();
     }
-    if (event.keysym == XKB_KEY_Escape) {
-        if (browser_.has_overlay()) {
-            browser_.key(event, Browser::Clock::now());
-        } else {
-            cancel();
-        }
-        return true;
+    if (browser_.has_overlay())
+        return browser_.key(event, now);
+    if (focus_ == 0) {
+        const bool handled = browser_.key(event, now);
+        sync_selection();
+        return handled;
     }
-    if (browser_.has_overlay()) {
-        return browser_.key(event, Browser::Clock::now());
+    // The name field owns text and its sequences. Ctrl+Enter is the explicit
+    // picker acceptance control when no input sequence is waiting for a key.
+    const bool picker_accept = !browser_.key_sequence_pending() && event.modifiers.ctrl &&
+                               (event.keysym == XKB_KEY_Return || event.keysym == XKB_KEY_KP_Enter);
+    const auto component =
+        focus_ == 1 && !picker_accept ? InputComponent::input : InputComponent::picker;
+    if (const auto mapped = browser_.resolve_component_key(event, component, now))
+        return control_key(*mapped);
+    return true;
+}
+
+bool FilePicker::control_key(const ui::KeyEvent& event) {
+    if (event.keysym == XKB_KEY_Escape) {
+        cancel();
+        return true;
     }
     if ((event.keysym == XKB_KEY_Tab || event.keysym == XKB_KEY_ISO_Left_Tab) &&
         !event.modifiers.ctrl && !event.modifiers.alt) {
@@ -573,6 +609,7 @@ bool FilePicker::key(const ui::KeyEvent& event) {
             index = (index + step + count) % count;
             focus_ = order[static_cast<std::size_t>(index)];
         } while (!focusable(focus_));
+        browser_.cancel_key_sequence();
         reveal_choice_ = focus_ >= 5 && focus_ < static_cast<int>(controls_.size() - 1);
         redraw_();
         return true;
@@ -588,6 +625,8 @@ bool FilePicker::key(const ui::KeyEvent& event) {
     }
     if (focus_ == 1) {
         const auto previous = name_.text();
+        if (text_clipboard_handler_ && text_clipboard_handler_(event))
+            return true;
         if (name_.key(event)) {
             if (name_.text() != previous)
                 cancel_validation();
@@ -596,15 +635,12 @@ bool FilePicker::key(const ui::KeyEvent& event) {
         redraw_();
         return true;
     }
-    if (focus_ == 0) {
-        const bool handled = browser_.key(event, Browser::Clock::now());
-        sync_selection();
-        return handled;
-    }
     return true;
 }
 
 void FilePicker::pointer(const ui::PointerEvent& event) {
+    if (event.kind == ui::PointerEvent::Kind::press)
+        browser_.cancel_key_sequence();
     if (confirm_.is_open()) {
         confirm_.pointer(event);
         return;
@@ -801,8 +837,17 @@ void FilePicker::draw(ui::Renderer& renderer, const ui::Rect& bounds, const them
            {right - action_width, y, action_width, 32}, true);
     button(3, std::string{i18n::tr("Cancel")}, {right - 2 * action_width - 8, y, action_width, 32},
            false);
+    const auto key_hint = [](std::string_view command) {
+        if (const auto keymap = active_keymap())
+            for (const auto& binding : keymap->bindings)
+                if (binding.spec.context == "picker" && binding.spec.invocation.command == command)
+                    return i18n::keys(format_key_sequence(binding.spec.keys));
+        return std::string{"—"};
+    };
     renderer.draw_text(
-        error_.empty() ? std::string{i18n::tr("Ctrl+Enter selects · Esc cancels")} : error_,
+        error_.empty()
+            ? i18n::trf("{} selects · {} cancels", key_hint("accept"), key_hint("cancel"))
+            : error_,
         bounds.x + 12, footer_.bottom() - 27, 13,
         error_.empty() ? palette.on_surface_variant : palette.error, bounds.width - 24);
     menu_.draw(renderer, bounds, palette);

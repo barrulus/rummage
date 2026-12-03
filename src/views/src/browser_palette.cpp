@@ -19,6 +19,7 @@
 #include "rummage/ui/seat.hpp"
 #include "rummage/views/browser.hpp"
 #include "rummage/views/command_palette.hpp"
+#include "rummage/views/commands.hpp"
 #include "rummage/views/file_clipboard.hpp"
 #include "rummage/views/format.hpp"
 #include "rummage/views/fuzzy.hpp"
@@ -28,8 +29,7 @@ namespace rummage::views {
 namespace {
 
 // The keys shown for a command: its shortcut line's first chord ("Alt+←" of "Alt+←  Alt+→").
-std::string first_chord(Command command) {
-    std::string keys = keys_for(command);
+std::string first_chord(std::string keys) {
     if (const std::size_t gap = keys.find("  "); gap != std::string::npos) {
         keys.resize(gap);
     }
@@ -66,7 +66,10 @@ std::vector<PaletteItem> Browser::palette_items() {
     };
     // A command goes the way its key goes: through run().
     const auto command = [&](Command which, const char* id, std::string label) {
-        add(std::string{"command:"} + id, std::move(label), first_chord(which),
+        if (const auto* descriptor = command_descriptor(id);
+            descriptor && !command_availability({.command = id, .args = {}}).enabled)
+            return;
+        add(std::string{"command:"} + id, std::move(label), first_chord(keys_for(which)),
             [this, which] { run(which, Clock::now()); });
     };
 
@@ -206,7 +209,7 @@ std::vector<PaletteItem> Browser::palette_items() {
     if (editable) {
         command(Command::new_folder, "new_folder", "New Folder");
         add("command:new_file", "New Empty File", "",
-            [this] { new_file(std::string{i18n::tr("New File")}, {}); });
+            [this] { execute_command({.command = "new_file", .args = {}}, Clock::now()); });
     }
     if (!names.empty() && !in_trash) {
         command(Command::copy, "copy", "Copy");
@@ -435,8 +438,38 @@ std::vector<PaletteItem> Browser::palette_items() {
         });
     }
     command(Command::show_shortcuts, "show_shortcuts", "Keyboard Shortcuts");
-    if (quit_) {
-        add("command:quit", "Quit", "Ctrl+Q", [this] { quit_(); });
+    if (close_window_ || quit_) {
+        add("command:quit", "Quit", keys_for_binding("quit"),
+            [this] { execute_command({.command = "quit", .args = {}}, Clock::now()); });
+    }
+    // Parameterized and browsing commands use the same invocations as their bindings.
+    // Existing dynamic place/selection entries above retain their captured targets.
+    if (const auto keymap = active_keymap()) {
+        const InputContext context{
+            .component = picker_mode_ ? InputComponent::picker : InputComponent::files,
+            .view = pane().mode == Mode::columns ? scope::kColumns
+                    : pane().mode == Mode::grid  ? scope::kGrid
+                                                 : scope::kDetails,
+            .picker = picker_mode_};
+        std::vector<core::CommandInvocation> shown;
+        for (const auto& binding : keymap->bindings) {
+            const auto& invocation = binding.spec.invocation;
+            const auto* descriptor = command_descriptor(invocation.command);
+            if (!descriptor || !binding_active(binding, context) ||
+                (descriptor->legacy_command != Command::none && invocation.args.empty()) ||
+                invocation.command == "quit" ||
+                (binding.legacy_selection_modifiers &&
+                 (binding.view_modifiers.ctrl || binding.view_modifiers.shift)) ||
+                !command_availability(invocation).enabled ||
+                std::ranges::find(shown, invocation) != shown.end())
+                continue;
+            shown.push_back(invocation);
+            add("binding:" + binding.spec.id,
+                binding.spec.description.empty() ? std::string{descriptor->label}
+                                                 : binding.spec.description,
+                format_key_sequence(binding.spec.keys),
+                [this, invocation] { execute_command(invocation, Clock::now()); });
+        }
     }
     return items;
 }
@@ -924,9 +957,7 @@ void Browser::settle_found(Clock::time_point now) {
     if (after.action == FoundAction::quick_look) {
         quick_look_.open(folder, now);
     } else if (!open_selection() && cursor->is_directory()) {
-        ui::KeyEvent enter;  // a folder: into it
-        enter.keysym = XKB_KEY_Return;
-        view_key(enter, now);
+        run(Command::open_selected, now);
     }
     redraw_();
 }

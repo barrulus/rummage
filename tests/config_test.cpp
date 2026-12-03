@@ -813,3 +813,83 @@ git_tool = ["git-tool", "--literal=$()"]
     CHECK(result.config.extensions.git_tool ==
           std::vector<std::string>{"git-tool", "--literal=$()"});
 }
+
+TEST_CASE("keyboard config: structured sequences and typed arguments retain source locations") {
+    const auto result = parse_config(R"(
+[keyboard]
+preset = "yazi"
+[[bindings]]
+id = "downloads"
+context = "files"
+keys = ["g", "d"]
+command = "go_to"
+args = { path = "~/Downloads" }
+[[bindings]]
+id = "second-tab"
+keys = ["F12"]
+command = "select_tab"
+args = { index = 2 }
+[[bindings]]
+id = "descending"
+keys = ["s", "m"]
+command = "sort"
+args = { key = "modified", descending = true }
+[[bindings]]
+id = "files.copy.Ctrl+c"
+disabled = true
+)",
+                                     "sequences.toml");
+    REQUIRE(result.validation_errors.empty());
+    CHECK(result.bindings_valid);
+    CHECK(result.config.keyboard.preset == "yazi");
+    CHECK_FALSE(result.config.keyboard.type_to_jump);
+    CHECK_FALSE(result.config.keyboard.type_to_jump_explicit);
+    REQUIRE(result.config.bindings.size() == 4);
+    CHECK(result.config.bindings[0].keys == std::vector<std::string>{"g", "d"});
+    CHECK(result.config.bindings[0].source.starts_with("sequences.toml:"));
+    CHECK(std::get<std::string>(result.config.bindings[0].invocation.args.at("path")) ==
+          "~/Downloads");
+    CHECK(std::get<std::int64_t>(result.config.bindings[1].invocation.args.at("index")) == 2);
+    CHECK(std::get<bool>(result.config.bindings[2].invocation.args.at("descending")));
+    CHECK(result.config.bindings[3].disabled);
+    CHECK(result.config.bindings[3].keys.empty());
+}
+
+TEST_CASE("keyboard config: explicit type to jump wins over preset and omission retains defaults") {
+    CHECK(parse_config("", "test").config.keyboard.type_to_jump);
+    const auto explicit_value =
+        parse_config("[keyboard]\npreset='yazi'\ntype_to_jump=true\n", "test");
+    CHECK(explicit_value.config.keyboard.type_to_jump);
+    CHECK(explicit_value.config.keyboard.type_to_jump_explicit);
+    const auto legacy = parse_config("[keyboard]\nvim=true\n", "test");
+    CHECK(legacy.config.keyboard.vim);
+    CHECK(legacy.config.keyboard.preset == "desktop");
+    CHECK(legacy.config.keyboard.type_to_jump);
+}
+
+TEST_CASE("keyboard config: malformed binding records are blocking with actionable locations") {
+    std::string document;
+    SUBCASE("duplicate ids") {
+        document =
+            "[[bindings]]\nid='same'\ndisabled=true\n[[bindings]]\nid='same'\ndisabled=true\n";
+    }
+    SUBCASE("nested alternatives") {
+        document = "[[bindings]]\nid='bad'\nkeys=[['g','g']]\ncommand='copy'\n";
+    }
+    SUBCASE("missing command") { document = "[[bindings]]\nid='bad'\nkeys=['g']\n"; }
+    SUBCASE("unknown field") {
+        document = "[[bindings]]\nid='bad'\ndisabled=true\ncomand='copy'\n";
+    }
+    SUBCASE("unsupported argument type") {
+        document = "[[bindings]]\nid='bad'\nkeys=['g']\ncommand='move'\nargs={count=1.5}\n";
+    }
+    SUBCASE("unknown preset") { document = "[keyboard]\npreset='unknown'\n"; }
+    SUBCASE("too many sequence strokes") {
+        document =
+            "[[bindings]]\nid='bad'\ncommand='copy'\nkeys=['g','g','g','g','g','g','g','g','g']\n";
+    }
+    const auto result = parse_config(document, "bad-keys.toml");
+    CHECK_FALSE(result.bindings_valid);
+    REQUIRE_FALSE(result.validation_errors.empty());
+    CHECK(result.validation_errors.front().starts_with("bad-keys.toml:"));
+}

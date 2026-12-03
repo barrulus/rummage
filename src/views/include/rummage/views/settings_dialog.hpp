@@ -82,6 +82,13 @@ public:
 
     bool editable() const { return valid_ && read_only_reason_.empty(); }
 
+    bool recording_shortcut() const { return editors_.recording(); }
+
+    [[nodiscard]] InputComponent key_component() const {
+        return choices_.is_open() || (section_ == 4 && menus_.popup_open()) ? InputComponent::menu
+                                                                            : InputComponent::input;
+    }
+
     const std::string& read_only_reason() const { return read_only_reason_; }
 
     bool reset_setting(std::string_view table, std::string_view key);
