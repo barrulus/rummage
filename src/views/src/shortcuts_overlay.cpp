@@ -96,19 +96,35 @@ void ShortcutsOverlay::refresh_bindings() {
                 ? (descriptor ? std::string{i18n::tr(descriptor->label)} : spec.invocation.command)
                 : spec.description;
         const auto keys = format_key_sequence(spec.keys);
-        if (std::ranges::any_of(rows_, [&](const auto& row) {
-                return row.keys == keys && row.action == action && row.context == spec.context;
-            }))
+        const auto source =
+            std::string{i18n::tr(binding.source == BindingSource::preset   ? "Preset"
+                                 : binding.source == BindingSource::legacy ? "Legacy override"
+                                                                           : "Custom")};
+        const auto existing = std::ranges::find_if(rows_, [&](const auto& row) {
+            // Labels alone do not identify parameterized commands. Keep different
+            // arguments and provenance distinct. Opaque legacy adapters may only
+            // deduplicate within their existing context.
+            return (spec.invocation.command != "_legacy" || row.context == spec.context) &&
+                   row.keys == keys && row.action == action && row.group == group &&
+                   row.source == source && row.invocation == spec.invocation;
+        });
+        if (existing != rows_.end()) {
+            existing->id += " " + spec.id;
+            if (std::ranges::find(existing->contexts, spec.context) == existing->contexts.end()) {
+                existing->contexts.push_back(spec.context);
+                existing->context += ", " + spec.context;
+            }
             continue;
+        }
         BindingRow row;
         row.id = spec.id;
         row.group = std::move(group);
         row.keys = keys;
         row.action = std::move(action);
         row.context = spec.context;
-        row.source = i18n::tr(binding.source == BindingSource::preset   ? "Preset"
-                              : binding.source == BindingSource::legacy ? "Legacy override"
-                                                                        : "Custom");
+        row.contexts = {spec.context};
+        row.invocation = spec.invocation;
+        row.source = source;
         rows_.push_back(std::move(row));
     }
 }
@@ -361,8 +377,12 @@ void ShortcutsOverlay::draw(ui::Renderer& renderer, const ui::Rect& bounds,
             row.action_lines =
                 wrap(renderer, std::string{i18n::tr(row.action)},
                      std::max(1.0F, narrow ? row_width - 24 : row_width - keys_width), 13);
+            row.context_lines =
+                wrap(renderer, row.context + " · " + row.source,
+                     std::max(1.0F, narrow ? row_width - 24 : row_width - keys_width), 11);
             const auto key_height = 18 * static_cast<float>(row.key_lines.size());
-            const auto action_height = 18 * static_cast<float>(row.action_lines.size()) + 18;
+            const auto action_height = 18 * static_cast<float>(row.action_lines.size()) +
+                                       16 * static_cast<float>(row.context_lines.size());
             row.height =
                 10 + (narrow ? key_height + action_height : std::max(key_height, action_height));
         }
@@ -425,10 +445,10 @@ void ShortcutsOverlay::draw(ui::Renderer& renderer, const ui::Rect& bounds,
                 renderer.draw_text(line, action_x, action_y, kTextSize, palette.on_surface);
                 action_y += 18;
             }
-            renderer.draw_text(
-                shortcut.context + " · " + shortcut.source, action_x, action_y, 11,
-                palette.on_surface_variant,
-                std::max(1.0F, narrow ? viewport_.width - 24 : viewport_.width - keys_width));
+            for (const auto& line : shortcut.context_lines) {
+                renderer.draw_text(line, action_x, action_y, 11, palette.on_surface_variant);
+                action_y += 16;
+            }
             y += shortcut.height;
         }
     }

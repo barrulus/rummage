@@ -783,6 +783,14 @@ TEST_CASE("keyboard discovery renders sequences and recording controls in small 
     capture("bindings-small.png", 420, 640, 1.5F, [&](auto& renderer, const auto& bounds) {
         overlay.draw(renderer, bounds, theme::Palette{});
     });
+    overlay.key({.keysym = XKB_KEY_f, .text = {}, .modifiers = {.ctrl = true}});
+    overlay.key({.text = "Open in a terminal"});
+    capture("bindings-contexts.png", 960, 800, 1.0F, [&](auto& renderer, const auto& bounds) {
+        overlay.draw(renderer, bounds, theme::Palette{});
+    });
+    capture("bindings-contexts-small.png", 360, 640, 1.5F, [&](auto& renderer, const auto& bounds) {
+        overlay.draw(renderer, bounds, theme::Palette{});
+    });
     std::vector<std::pair<std::string, std::string>> continuations{
         {"c", "Copy the selected files and folders"},
         {"Shift+d", "Go to Downloads"},

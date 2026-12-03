@@ -3,7 +3,9 @@
 [Documentation](README.md) · [Using rummage](usage.md) · [Configuration](configuration.md)
 
 The tables below describe the desktop defaults. **F1** (or `?`) shows searchable
-active bindings with their context and source, including custom sequences. Editors, dialogs, Quick Look and file pickers have their own input context;
+active bindings with their context and source, including custom sequences. Identical bindings
+share one row listing their contexts; different command arguments or override sources remain
+separate. Editors, dialogs, Quick Look and file pickers have their own input context;
 a shortcut's meaning follows the focused control.
 
 ## Views, navigation and search

@@ -21,11 +21,13 @@
 #include "rummage/fs/directory_watcher.hpp"
 #include "rummage/fs/mime.hpp"
 #include "rummage/theme/palette.hpp"
+#include "rummage/ui/accessibility.hpp"
 #include "rummage/ui/icons.hpp"
 #include "rummage/ui/offscreen.hpp"
 #include "rummage/ui/renderer.hpp"
 #include "rummage/ui/text.hpp"
 #include "rummage/views/browser.hpp"
+#include "rummage/views/keymap.hpp"
 #include "rummage/views/shortcuts_overlay.hpp"
 #include "rummage/views/status_bar.hpp"
 #include "scoped_env.hpp"
@@ -1198,4 +1200,70 @@ TEST_CASE("shortcuts: column root reset can be assigned without a default chord"
     REQUIRE(configure_shortcuts({{"reset_column_root", "Ctrl+Alt+r"}}).empty());
     CHECK(command_for(chord(XKB_KEY_r, {.ctrl = true, .alt = true})) == Command::reset_column_root);
     REQUIRE(configure_shortcuts({}).empty());
+}
+
+TEST_CASE("shortcuts: help combines identical bindings across contexts") {
+    namespace views = rummage::views;
+    namespace ui = rummage::ui;
+
+    struct RestoreKeymap {
+        ~RestoreKeymap() { (void)views::configure_keymap({}); }
+    } restore;
+
+    rummage::core::Config config;
+    config.keyboard.preset = "yazi";
+    REQUIRE(views::configure_keymap(config).empty());
+    ui::Offscreen surface{960, 800};
+    ui::FontSystem fonts;
+    ui::Renderer renderer{fonts};
+    views::ShortcutsOverlay overlay{[] {}};
+    overlay.open();
+    const auto labels = [&](std::string query) {
+        overlay.key(chord(XKB_KEY_f, {.ctrl = true}));
+        overlay.key({.text = std::move(query)});
+        ui::AccessibleFrame frame;
+        renderer.begin_frame(960, 800, 1, {});
+        overlay.draw(renderer, {0, 0, 960, 800}, {});
+        renderer.end_frame();
+        std::vector<std::string> names;
+        for (const auto& node : frame.nodes)
+            if (node.role == rummage::core::AccessibleRole::label)
+                names.push_back(node.name);
+        return names;
+    };
+    const auto names = labels("Open in a terminal");
+    CHECK(std::ranges::count(names, "F4") == 1);
+    CHECK(std::ranges::count(names, "files, sidebar, preview · Preset") == 1);
+    // Every constituent binding remains searchable, including its stable ID.
+    for (const auto& query : {"sidebar.open_terminal.F4", "preview.open_terminal.F4"})
+        CHECK(std::ranges::count(labels(query), "F4") == 1);
+
+    SUBCASE("a custom override retains its provenance") {
+        config.bindings.push_back({.id = "preview.open_terminal.F4",
+                                   .context = "preview",
+                                   .keys = {"F4"},
+                                   .invocation = {.command = "open_terminal", .args = {}},
+                                   .description = "Open in a terminal",
+                                   .source = {}});
+        REQUIRE(views::configure_keymap(config).empty());
+        const auto customized = labels("Open in a terminal");
+        CHECK(std::ranges::count(customized, "F4") == 2);
+        CHECK(std::ranges::count(customized, "files, sidebar · Preset") == 1);
+        CHECK(std::ranges::count(customized, "preview · Custom") == 1);
+    }
+    SUBCASE("the same label and keys retain different command arguments") {
+        for (const auto& context : {"grid", "details"})
+            config.bindings.push_back(
+                {.id = std::string{context} + "-jump",
+                 .context = context,
+                 .keys = {"Super+F12"},
+                 .invocation = {.command = "go_to", .args = {{"path", std::string{"/"} + context}}},
+                 .description = "Visit folder",
+                 .source = {}});
+        REQUIRE(views::configure_keymap(config).empty());
+        const auto jumps = labels("Visit folder");
+        CHECK(std::ranges::count(jumps, "Super+F12") == 2);
+        CHECK(std::ranges::count(jumps, "grid · Custom") == 1);
+        CHECK(std::ranges::count(jumps, "details · Custom") == 1);
+    }
 }

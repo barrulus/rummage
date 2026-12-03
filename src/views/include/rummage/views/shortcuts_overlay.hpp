@@ -7,6 +7,7 @@
 #include <utility>
 #include <vector>
 
+#include "rummage/core/keymap.hpp"
 #include "rummage/theme/palette.hpp"
 #include "rummage/ui/geometry.hpp"
 #include "rummage/ui/renderer.hpp"
@@ -77,7 +78,8 @@ private:
 
     struct BindingRow {
         std::string id, group, keys, action, context, source;
-        std::vector<std::string> key_lines, action_lines;
+        core::CommandInvocation invocation;
+        std::vector<std::string> contexts, key_lines, action_lines, context_lines;
         float height{42};
     };
 
