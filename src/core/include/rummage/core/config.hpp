@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "rummage/core/actions.hpp"
+#include "rummage/core/keymap.hpp"
 #include "rummage/core/menu_layout.hpp"
 #include "rummage/core/motion.hpp"
 
@@ -63,6 +64,8 @@ struct Config {
         bool type_to_jump{true};
         bool vim{false};
         bool wrap{false};
+        std::string preset{"desktop"};
+        bool type_to_jump_explicit{false};
     };
 
     struct Windows {
@@ -105,6 +108,7 @@ struct Config {
     };
 
     std::map<std::string, std::string> keybindings;
+    std::vector<BindingSpec> bindings;
     std::vector<Action> actions;
     MenuLayout context_menu;
 
@@ -130,6 +134,7 @@ struct ConfigResult {
     bool from_file{false};     // the file existed and parsed; false means pure defaults
     bool actions_valid{true};  // invalid action sets are rejected together, including on reload
     bool context_menu_valid{true};
+    bool bindings_valid{true};
     // One line per problem, ready to print: "<file>:<line>:<column>: <what>".
     std::vector<std::string> problems;
     // Blocking subset, in the same file order. Ignored unknown keys/sections are warnings:

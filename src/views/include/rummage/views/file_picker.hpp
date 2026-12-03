@@ -36,6 +36,11 @@ public:
               ui::IconSet& icons);
     void paste(std::string_view text);
     std::string copy_name(bool cut);
+
+    void set_text_clipboard_handler(std::function<bool(const ui::KeyEvent&)> handler) {
+        text_clipboard_handler_ = std::move(handler);
+    }
+
     [[nodiscard]] ui::CursorShape cursor_at(float x, float y) const;
 
     [[nodiscard]] bool editing_name() const {
@@ -71,6 +76,7 @@ public:
     }
 
 private:
+    bool control_key(const ui::KeyEvent& event);
     void sync_selection();
     void cancel_validation();
     void finish(std::vector<std::string> paths);
@@ -83,6 +89,7 @@ private:
     std::shared_ptr<const fs::MimeDatabase> mime_;
     std::function<void()> redraw_;
     Done done_;
+    std::function<bool(const ui::KeyEvent&)> text_clipboard_handler_;
     std::function<void(const std::filesystem::path&)> terminal_launch_;
     std::function<void()> terminal_cancel_;
     ui::TextField name_;

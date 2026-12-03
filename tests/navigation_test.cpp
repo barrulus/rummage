@@ -9,12 +9,14 @@
 
 #include <doctest/doctest.h>
 
+#include "rummage/core/config.hpp"
 #include "rummage/core/event_loop.hpp"
 #include "rummage/core/worker_pool.hpp"
 #include "rummage/fs/directory_watcher.hpp"
 #include "rummage/fs/mime.hpp"
 #include "rummage/views/browser.hpp"
 #include "rummage/views/fuzzy.hpp"
+#include "rummage/views/keymap.hpp"
 #include "temp_dir.hpp"
 
 using rummage::core::EventLoop;
@@ -87,6 +89,15 @@ struct Fixture {
             std::ofstream{file} << "x";
         }
         browser.set_home_trash(dir.path / "Trash");
+    }
+
+    ~Fixture() { (void)rummage::views::configure_keymap({}); }
+
+    void set_keyboard_config(const rummage::core::Config::Keyboard& keyboard) {
+        rummage::core::Config config;
+        config.keyboard = keyboard;
+        REQUIRE(rummage::views::configure_keymap(config).empty());
+        browser.set_keyboard_config(keyboard);
     }
 
     bool settle() {
@@ -197,7 +208,7 @@ TEST_CASE("keyboard browsing: type prefix edits and replaces selection in every 
 TEST_CASE("keyboard browsing: editors and configured commands win over typing and Vim") {
     Fixture f;
     f.browser.open(f.root);
-    f.browser.set_keyboard_config({.vim = true});
+    f.set_keyboard_config({.vim = true});
     REQUIRE(f.settle());
     f.put_cursor("a");
     f.press(KeyEvent{.keysym = XKB_KEY_j, .text = "j"});
@@ -221,7 +232,7 @@ TEST_CASE("keyboard browsing: editors and configured commands win over typing an
     CHECK(f.browser.name_editor().field().text() == "j.txt");
     CHECK(f.browser.type_jump_prefix().empty());
     f.press(key(XKB_KEY_Escape));
-    f.browser.set_keyboard_config({.type_to_jump = false});
+    f.set_keyboard_config({.type_to_jump = false});
     CHECK_FALSE(f.browser.key(KeyEvent{.keysym = XKB_KEY_z, .text = "z"}, Browser::Clock::now()));
     CHECK(f.browser.type_jump_prefix().empty());
 }
@@ -236,7 +247,7 @@ TEST_CASE("keyboard browsing: wrapping is opt in and preserves selection modifie
         f.put_cursor("c.txt");
         f.press(key(XKB_KEY_Down));
         CHECK(f.cursor() == "c.txt");
-        f.browser.set_keyboard_config({.vim = true, .wrap = true});
+        f.set_keyboard_config({.vim = true, .wrap = true});
         f.press(key(XKB_KEY_Page_Down));
         CHECK(f.cursor() == "c.txt");
         f.press(key(XKB_KEY_j, kCtrl));

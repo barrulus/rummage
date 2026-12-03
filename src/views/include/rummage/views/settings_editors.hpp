@@ -12,6 +12,7 @@
 #include "rummage/theme/palette.hpp"
 #include "rummage/ui/scrollbar.hpp"
 #include "rummage/ui/text_field.hpp"
+#include "rummage/views/keymap.hpp"
 
 namespace rummage::views {
 
@@ -49,6 +50,18 @@ public:
         std::string_view query = {}) const;
     bool assign_shortcut(std::string_view target, std::optional<std::string> chord);
     void record_shortcut(std::string target);
+    // Structured alternatives are drafts until Finish succeeds. Escape cancels;
+    // Record Escape adds Escape as data without invoking the cancel action.
+    void record_sequence(core::BindingSpec binding);
+    bool finish_sequence();
+    void cancel_sequence();
+    void record_escape();
+    bool assign_binding(core::BindingSpec binding);
+    bool reset_binding(std::string_view id);
+    bool disable_binding(std::string_view id);
+
+    [[nodiscard]] const std::vector<std::string>& recorded_keys() const { return sequence_; }
+
     void focus_shortcut(std::string_view target);
     void dismiss();
     void enter_focus(bool reverse = false);
@@ -85,7 +98,16 @@ private:
         destination,
         enabled,
         add_folder,
-        discard
+        discard,
+        add_alternative,
+        edit_binding,
+        reset_binding,
+        disable_binding,
+        finish_sequence,
+        cancel_sequence,
+        record_escape,
+        remove_stroke,
+        binding_context
     };
 
     struct Control {
@@ -104,15 +126,22 @@ private:
     void reveal_focus();
     bool commit_form();
     void clear_controls();
+    void refresh_keymap();
+    void add_alternative(std::string_view target);
 
     Commit commit_;
     std::function<void()> redraw_;
     core::Config config_;
+    std::shared_ptr<const CompiledKeymap> keymap_;
     bool editable_{false};
     Page page_{Page::shortcuts};
     std::string target_;
     std::string recording_;
     std::string pending_chord_;
+    std::optional<core::BindingSpec> sequence_binding_;
+    std::vector<std::string> sequence_;
+    bool restore_record_focus_{false};
+    bool reveal_recording_{false};
     std::string error_;
     std::vector<std::string> shortcut_problems_;
     std::optional<core::Action> action_;

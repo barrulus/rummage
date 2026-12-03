@@ -344,6 +344,14 @@ void DetailsView::sort_by(Field field) {
     }
 }
 
+void DetailsView::set_directories_first(bool first) {
+    if (order_.directories_first == first)
+        return;
+    order_.directories_first = first;
+    apply_order();
+    redraw_();
+}
+
 void DetailsView::set_sort(fs::SortKey key, bool descending) {
     order_.key = key;
     order_.descending = descending;
@@ -1052,6 +1060,104 @@ bool DetailsView::jump_to_prefix(std::string_view prefix) {
         const auto& row = tree_rows_[i];
         if (filename_prefix_matches(row.folder->entries()[row.entry].label(), prefix)) {
             focus_row(i, SelectMode::replace);
+            redraw_();
+            return true;
+        }
+    }
+    return false;
+}
+
+bool DetailsView::enter_directory() {
+    if (!folder_ || folder_->is_external_collection())
+        return false;
+    const auto* entry = folder_->single_selection();
+    if (!entry || !entry->is_directory())
+        return false;
+    enter();
+    return true;
+}
+
+bool DetailsView::parent_directory() {
+    if (!root_ || root_->is_collection())
+        return false;
+    const auto& path = root_->path();
+    if (path.filename().empty() || path == path.parent_path())
+        return false;
+    go_up();
+    return true;
+}
+
+bool DetailsView::navigate(const NavigationRequest& request) {
+    if (!folder_)
+        return false;
+    rebuild_rows();
+    using Target = NavigationRequest::Target;
+    if (tree_rows_.empty())
+        return true;
+    if (request.target == Target::first)
+        focus_row(0, request.selection);
+    else if (request.target == Target::last)
+        focus_row(tree_rows_.size() - 1, request.selection);
+    else if (request.target != Target::relative)
+        focus_row(viewport_row(request.target, scroller_.offset(), rows_.height, size_.row,
+                               tree_rows_.size()),
+                  request.selection);
+    else if (request.direction == NavigationRequest::Direction::left ||
+             request.direction == NavigationRequest::Direction::right) {
+        const auto row = cursor_row();
+        if (!row)
+            return true;
+        const auto target = tree_rows_[*row];
+        const auto& entry = target.folder->entries()[target.entry];
+        const bool expanded = expanded_.contains(target.folder->path_of(entry));
+        if (request.direction == NavigationRequest::Direction::right) {
+            if (!expanded)
+                toggle_row(*row);
+            else if (*row + 1 < tree_rows_.size() && tree_rows_[*row + 1].depth > target.depth)
+                focus_row(*row + 1, request.selection);
+        } else if (expanded) {
+            toggle_row(*row);
+        } else if (target.depth > 0) {
+            for (auto i = *row; i > 0; --i) {
+                if (tree_rows_[i - 1].depth < target.depth) {
+                    focus_row(i - 1, request.selection);
+                    break;
+                }
+            }
+        }
+    } else {
+        move_row(navigation_distance(request, rows_.height, size_.row), request.selection,
+                 request.amount == NavigationRequest::Amount::item && wrap_navigation_);
+    }
+    redraw_();
+    return true;
+}
+
+std::size_t DetailsView::find_match_count(std::string_view query) {
+    if (query.empty())
+        return 0;
+    rebuild_rows();
+    return static_cast<std::size_t>(std::ranges::count_if(tree_rows_, [&](const auto& row) {
+        return filename_contains(row.folder->entries()[row.entry].label(), query);
+    }));
+}
+
+bool DetailsView::find_next(std::string_view query, bool backwards, bool include_current) {
+    if (query.empty())
+        return false;
+    rebuild_rows();
+    const auto count = tree_rows_.size();
+    if (count == 0)
+        return false;
+    const auto cursor = cursor_row();
+    const auto first = cursor.value_or(backwards ? count - 1 : 0);
+    for (std::size_t step = cursor && !include_current ? 1 : 0, end = step + count; step < end;
+         ++step) {
+        const auto index =
+            backwards ? (first + count - step % count) % count : (first + step) % count;
+        const auto& row = tree_rows_[index];
+        if (filename_contains(row.folder->entries()[row.entry].label(), query)) {
+            focus_row(index, SelectMode::replace);
             redraw_();
             return true;
         }

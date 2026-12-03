@@ -23,3 +23,6 @@ docs/ROADMAP.md
 
 # Python packaging/CI helpers
 __pycache__/
+
+# Local implementation plans and handoff notes
+/plans/

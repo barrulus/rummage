@@ -23,6 +23,10 @@ add_library(rummage_views
     src/archive_text.cpp
     src/browser_terminal.cpp
     src/terminal_panel.cpp
+    src/browser_keyboard.cpp
+    src/keymap.cpp
+    src/commands.cpp
+    src/component_controls.cpp
     src/browser.cpp
     src/browser_motion.cpp
     src/browser_palette.cpp

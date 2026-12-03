@@ -66,6 +66,17 @@ bool filename_prefix_matches(std::string_view name, std::string_view prefix) {
     return true;
 }
 
+bool filename_contains(std::string_view name, std::string_view query) {
+    if (query.empty())
+        return true;
+    for (std::size_t i = 0; i < name.size(); ++i) {
+        if ((static_cast<unsigned char>(name[i]) & 0xc0U) != 0x80U &&
+            filename_prefix_matches(name.substr(i), query))
+            return true;
+    }
+    return false;
+}
+
 bool better_rank(const PathRank& a, const PathRank& b) noexcept {
     if (a.tier != b.tier) {
         return a.tier < b.tier;

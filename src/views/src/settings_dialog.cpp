@@ -15,6 +15,7 @@
 #include "rummage/core/file.hpp"
 #include "rummage/core/i18n.hpp"
 #include "rummage/views/dialog_chrome.hpp"
+#include "rummage/views/keymap.hpp"
 #include "rummage/views/selectable_text.hpp"
 #include "rummage/views/shortcuts.hpp"
 
@@ -31,11 +32,14 @@ constexpr int kEffects = 5, kShortcuts = 2, kActions = 3;
 // unrelated edit; changes to bindings/actions still validate the complete shortcut set.
 bool edits_shortcuts(const std::vector<core::ConfigEdit>& edits, const core::Config& before,
                      const core::Config& after) {
-    return before.keybindings != after.keybindings ||
+    return before.keybindings != after.keybindings || before.bindings != after.bindings ||
+           before.keyboard.preset != after.keyboard.preset ||
+           before.keyboard.vim != after.keyboard.vim ||
            before.actions.size() != after.actions.size() ||
            std::ranges::any_of(edits, [](const core::ConfigEdit& edit) {
-               return edit.table == "keybindings" || edit.table == "actions" ||
-                      edit.table.starts_with("actions[");
+               return edit.table == "keybindings" || edit.table == "bindings" ||
+                      edit.table.starts_with("bindings[") || edit.table == "keyboard" ||
+                      edit.table == "actions" || edit.table.starts_with("actions[");
            });
 }
 
@@ -231,12 +235,15 @@ void SettingsDialog::populate(const core::ConfigResult& loaded) {
     add(0, "Opening files", "pointer", "double_click_distance", "Double-click distance",
         "Logical pixels · 0–50", std::to_string(config.pointer.double_click_distance), true, {},
         Number{0, 50, 1});
+    add(0, i18n::mark("Keyboard shortcuts"), "keyboard", "preset", i18n::mark("Keyboard preset"),
+        i18n::mark("Choose defaults; custom bindings remain in effect"), config.keyboard.preset,
+        false, {"desktop", "yazi"});
     add(0, i18n::mark("Keyboard shortcuts"), "keyboard", "type_to_jump", i18n::mark("Type to jump"),
-        i18n::mark("Select filenames by typing a prefix"),
+        i18n::mark("Select filenames by typing a prefix; reset inherits the preset default"),
         config.keyboard.type_to_jump ? "true" : "false", true, {"true", "false"});
-    add(0, i18n::mark("Keyboard shortcuts"), "keyboard", "vim", i18n::mark("Vim navigation"),
-        i18n::mark("Use H/J/K/L to move through files"), config.keyboard.vim ? "true" : "false",
-        true, {"true", "false"});
+    add(0, i18n::mark("Keyboard shortcuts"), "keyboard", "vim", i18n::mark("Legacy Vim navigation"),
+        i18n::mark("Desktop compatibility option; use the Yazi preset for sequences"),
+        config.keyboard.vim ? "true" : "false", true, {"true", "false"});
     add(0, i18n::mark("Keyboard shortcuts"), "keyboard", "wrap", i18n::mark("Wrap navigation"),
         i18n::mark("Continue at the opposite end of the file list"),
         config.keyboard.wrap ? "true" : "false", true, {"true", "false"});
@@ -400,8 +407,7 @@ std::string SettingsDialog::apply_edits(const std::vector<core::ConfigEdit>& edi
     if (!parsed.validation_errors.empty())
         return parsed.validation_errors.front();
     if (edits_shortcuts(edits, accepted_config_.config, parsed.config)) {
-        const auto problems =
-            configure_shortcuts(parsed.config.keybindings, parsed.config.actions, false);
+        const auto problems = compile_keymap(parsed.config).errors;
         if (!problems.empty())
             return problems.front();
     }
@@ -733,8 +739,7 @@ void SettingsDialog::commit(std::size_t index) {
         if (!parsed.validation_errors.empty())
             problem = parsed.validation_errors.front();
         else if (edits_shortcuts(edits, accepted_config_.config, parsed.config)) {
-            const auto problems =
-                configure_shortcuts(parsed.config.keybindings, parsed.config.actions, false);
+            const auto problems = compile_keymap(parsed.config).errors;
             if (!problems.empty())
                 problem = problems.front();
         }
@@ -952,6 +957,9 @@ void SettingsDialog::reveal_focus() {
 std::string SettingsDialog::choice_label(const Field& field, std::string_view value) {
     if (field.table == "interface" && field.key == "language")
         return std::string{value == "system" ? i18n::tr("System") : i18n::language_name(value)};
+    if (field.table == "keyboard" && field.key == "preset")
+        return std::string{
+            i18n::tr(value == "yazi" ? i18n::mark("Yazi-inspired") : i18n::mark("Desktop"))};
     if (field.table == "icon" && field.key == "theme") {
         if (value == "system")
             return std::string{i18n::tr("System")};

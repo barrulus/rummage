@@ -13,6 +13,7 @@
 #include "rummage/core/i18n.hpp"
 #include "rummage/ui/accessibility.hpp"
 #include "rummage/ui/offscreen.hpp"
+#include "rummage/views/component_controls.hpp"
 #include "rummage/views/confirm_dialog.hpp"
 #include "rummage/views/settings_dialog.hpp"
 #include "rummage/views/shortcuts.hpp"
@@ -967,7 +968,7 @@ TEST_CASE("settings: custom action recording receives host shortcuts and Escape 
     };
     const auto recording_prompt = [&] {
         return std::ranges::any_of(
-            nodes, [](const auto& node) { return node.name.starts_with("Press a shortcut"); });
+            nodes, [](const auto& node) { return node.name.starts_with("Press keys in order"); });
     };
     f.dialog.search("Say hello");
     const auto matches = f.dialog.search_results();
@@ -1010,15 +1011,22 @@ TEST_CASE("settings: custom action recording receives host shortcuts and Escape 
     CHECK_FALSE(recording_prompt());
     f.dialog.key({.keysym = XKB_KEY_Return, .text = {}});
     f.dialog.key({.keysym = XKB_KEY_s, .text = {}, .modifiers = {.ctrl = true}});
+    CHECK(f.applied == 0);  // Capturing a key is still a draft.
+    f.dialog.key({.keysym = XKB_KEY_Return, .text = {}, .modifiers = {.ctrl = true}});
     REQUIRE(settle(f.loop, [&] { return !f.dialog.busy(); }));
     const auto config = core::load_config(f.path);
-    REQUIRE(config.config.keybindings.contains("action:greeting"));
-    CHECK(config.config.keybindings.at("action:greeting") == "Ctrl+s");
+    REQUIRE(config.config.bindings.size() == 1);
+    CHECK(config.config.bindings.front().invocation.command == "action");
+    CHECK(std::get<std::string>(config.config.bindings.front().invocation.args.at("id")) ==
+          "greeting");
+    CHECK(config.config.bindings.front().keys == std::vector<std::string>{"Ctrl+s"});
     draw();
     f.dialog.key({.keysym = XKB_KEY_Return, .text = {}});
     f.dialog.key({.keysym = XKB_KEY_f, .text = {}, .modifiers = {.ctrl = true}});
+    f.dialog.key({.keysym = XKB_KEY_Return, .text = {}, .modifiers = {.ctrl = true}});
     CHECK_FALSE(f.dialog.error().empty());  // Conflict is reported, not global search.
-    CHECK(core::load_config(f.path).config.keybindings.at("action:greeting") == "Ctrl+s");
+    CHECK(core::load_config(f.path).config.bindings.front().keys ==
+          std::vector<std::string>{"Ctrl+s"});
 }
 
 TEST_CASE("settings: action search only offers forms that can be opened") {
@@ -1568,4 +1576,37 @@ TEST_CASE("settings: separate window fills resized content and preserves backgro
             }
         }
     }
+}
+
+TEST_CASE("settings: dropdown ownership resolves remapped menu navigation and acceptance") {
+    Fixture f;
+    f.open();
+    f.focus("appearance.color_scheme");
+    CHECK(f.dialog.key_component() == views::InputComponent::input);
+    f.dialog.key({.keysym = XKB_KEY_Return, .text = {}});
+    REQUIRE(f.dialog.key_component() == views::InputComponent::menu);
+    core::Config config;
+    for (const auto& [key, command] : {std::pair{"j", "move_down"}, std::pair{"x", "accept"}}) {
+        core::BindingSpec binding;
+        binding.id = std::string{"settings-test-"} + key;
+        binding.context = "menu";
+        binding.keys = {key};
+        binding.invocation.command = command;
+        config.bindings.push_back(binding);
+    }
+    const auto compiled = views::compile_keymap(config);
+    REQUIRE(compiled.errors.empty());
+    views::InputResolver resolver;
+    for (const auto key : {XKB_KEY_j, XKB_KEY_x}) {
+        const rummage::ui::KeyEvent event{.keysym = static_cast<xkb_keysym_t>(key), .text = {}};
+        const auto component = f.dialog.key_component();
+        const auto resolved = resolver.resolve(compiled.keymap, event, {.component = component});
+        REQUIRE(resolved.invocation);
+        const auto mapped = views::component_key_event(component, *resolved.invocation, event);
+        REQUIRE(mapped);
+        f.dialog.key(*mapped);
+    }
+    CHECK(f.dialog.key_component() == views::InputComponent::input);
+    REQUIRE(settle(f.loop, [&] { return !f.dialog.busy(); }));
+    CHECK(core::load_config(f.path).config.appearance.color_scheme == "light");
 }

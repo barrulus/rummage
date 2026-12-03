@@ -31,6 +31,7 @@
 #include "rummage/fs/recent.hpp"
 #include "rummage/fs/trash.hpp"
 #include "rummage/platform/network.hpp"
+#include "rummage/views/commands.hpp"
 #include "rummage/views/format.hpp"
 
 namespace rummage::views {
@@ -410,6 +411,9 @@ void Browser::reopen_tab() {
 }
 
 void Browser::select_tab(std::size_t index) {
+    cancel_key_sequence();
+    if (const auto folder = current_folder())
+        folder->end_visual();
     ++path_navigation_generation_;
     if (index >= area().tabs.size() || index == area().active) {
         return;
@@ -2291,6 +2295,7 @@ void Browser::start_inverse(const FileOperation& operation, Purpose purpose) {
 }
 
 Browser::~Browser() {
+    loop_.remove(key_help_timer_);
     extension_job_.cancel();
     network_job_.cancel();
     loop_.remove(terminal_timer_);
@@ -2484,11 +2489,8 @@ std::vector<MenuItem> Browser::entry_menu(const std::shared_ptr<Folder>& folder)
         item.enabled = enabled;
         items.push_back(std::move(item));
     };
-    add("open", "Open", "Enter", [this] {
-        ui::KeyEvent enter;
-        enter.keysym = XKB_KEY_Return;
-        view_key(enter, Clock::now());
-    });
+    add("open", "Open", keys_for(Command::open_selected),
+        [this] { run(Command::open_selected, Clock::now()); });
     if (cursor && names.size() == 1 && new_window_ && !picker_mode_ &&
         (cursor->is_directory() || (!folder->is_archive() && opens_as_folder(*cursor)))) {
         add("open_window", "Open in New Window", "",
@@ -3090,6 +3092,9 @@ void Browser::rename(const std::shared_ptr<Folder>& folder, const std::string& f
 }
 
 void Browser::open(const std::filesystem::path& directory) {
+    cancel_key_sequence();
+    if (const auto folder = current_folder())
+        folder->end_visual();
     clear_type_jump();
     if (searching_results()) {
         note_location();
@@ -4012,6 +4017,9 @@ void Browser::apply(const State& state) {
 }
 
 void Browser::set_mode(Mode mode) {
+    cancel_key_sequence();
+    if (const auto folder = current_folder())
+        folder->end_visual();
     clear_type_jump();
     if (pane().insights.is_open())
         open_tab(pane().insights.current_path(), true);
@@ -4412,6 +4420,13 @@ void Browser::draw(ui::Renderer& renderer, const ui::Rect& bounds, const theme::
                                                                   : current_folder());
     const auto overlay_motion = begin_overlay_motion(renderer, bounds, palette, icons, now);
     quick_look_.draw(renderer, bounds, palette, icons, now);
+    sync_key_context();
+    if (key_resolver_.help_visible(now)) {
+        std::vector<std::pair<std::string, std::string>> rows;
+        for (const auto& continuation : key_resolver_.continuations())
+            rows.emplace_back(continuation.keys, continuation.description);
+        ShortcutsOverlay::draw_continuations(renderer, bounds, palette, rows);
+    }
     shortcuts_.draw(renderer, bounds, palette);
     menu_.draw(renderer, bounds, palette);
     palette_.draw(renderer, bounds, palette);
@@ -4610,6 +4625,8 @@ bool Browser::loading() const {
 }
 
 void Browser::pointer(const ui::PointerEvent& event, Clock::time_point now) {
+    if (event.kind == ui::PointerEvent::Kind::press)
+        cancel_key_sequence();
     if (event.kind == ui::PointerEvent::Kind::press)
         clear_type_jump();
     if (event.kind == ui::PointerEvent::Kind::press)
@@ -6392,7 +6409,16 @@ bool Browser::key(const ui::KeyEvent& event, Clock::time_point now) {
     }
     context_area_ = active_area_;
     note_location();  // the cursor of the folder the key may leave
-    const bool handled = take_key(event, now);
+    sync_key_context();
+    auto mapped = std::optional{event};
+    if (settings_.is_open() && !settings_.recording_shortcut())
+        mapped = resolve_component_key(event, settings_.key_component(), now);
+    else if ((input_field() || errors_.is_open() || extension_output_.is_open() ||
+              conflict_.is_open() || confirm_.is_open()) &&
+             !settings_.recording_shortcut())
+        mapped = resolve_component_key(event, InputComponent::input, now);
+    const bool handled = mapped ? take_key(*mapped, now) : true;
+    sync_key_context();
     note_location();
     return handled;
 }
@@ -6442,6 +6468,10 @@ bool Browser::take_key(const ui::KeyEvent& event, Clock::time_point now) {
         return location_.key(event);
     }
     if (settings_.is_open()) {
+        if (settings_.recording_shortcut()) {
+            settings_.key(event);
+            return true;
+        }
         if (event.modifiers == ui::Modifiers{.ctrl = true} &&
             (event.keysym == XKB_KEY_v || event.keysym == XKB_KEY_V))
             paste_text();
@@ -6469,14 +6499,14 @@ bool Browser::take_key(const ui::KeyEvent& event, Clock::time_point now) {
     if (palette_.is_open()) {
         if (palette_use_ == PaletteUse::files && finder_ && !picker_mode_ &&
             ((event.keysym == XKB_KEY_Return && event.modifiers == ui::Modifiers{.ctrl = true}) ||
-             command_for(event) == Command::find_files)) {
+             owner_command(event) == Command::find_files)) {
             const auto root = finder_->root();
             const auto query = finder_->query();
             const bool hidden = finder_->hidden();
             open_search_results(root, query, hidden);
             return true;
         }
-        const Command command = command_for(event);
+        const Command command = owner_command(event);
         if (command == Command::command_palette || command == Command::find_files ||
             command == Command::select_pattern) {
             // The same key closes it; another switches.
@@ -6495,7 +6525,9 @@ bool Browser::take_key(const ui::KeyEvent& event, Clock::time_point now) {
         return true;
     }
     if (menu_.is_open()) {
-        return menu_.key(event);  // every key is the menu's meanwhile
+        if (const auto mapped = resolve_component_key(event, InputComponent::menu, now))
+            menu_.key(*mapped);
+        return true;
     }
     if (editor_.active()) {
         if (text_field_key(event)) {
@@ -6510,11 +6542,10 @@ bool Browser::take_key(const ui::KeyEvent& event, Clock::time_point now) {
         return sidebar_.rename_key(event);  // every key is the bookmark's label meanwhile
     }
     if (terminal_focused() && !shortcuts_.is_open() && !quick_look_.is_open()) {
-        const auto command = command_for(event);
-        if (command == Command::toggle_terminal || command == Command::focus_terminal)
-            run(command, now);
-        else if (event.modifiers == ui::Modifiers{.ctrl = true, .shift = true} &&
-                 (event.keysym == XKB_KEY_V || event.keysym == XKB_KEY_v))
+        if (terminal_binding_key(event, now))
+            return true;
+        if (event.modifiers == ui::Modifiers{.ctrl = true, .shift = true} &&
+            (event.keysym == XKB_KEY_V || event.keysym == XKB_KEY_v))
             terminal_paste();
         else if (event.modifiers == ui::Modifiers{.ctrl = true, .shift = true} &&
                  (event.keysym == XKB_KEY_C || event.keysym == XKB_KEY_c))
@@ -6523,7 +6554,7 @@ bool Browser::take_key(const ui::KeyEvent& event, Clock::time_point now) {
             embedded_terminal_.key(event);
         return true;
     }
-    const auto focus_command = command_for(event);
+    const auto focus_command = owner_command(event);
     if ((embedded_terminal_.visible() &&
          (focus_command == Command::toggle_terminal || focus_command == Command::focus_terminal)) ||
         (searching_results() &&
@@ -6533,13 +6564,11 @@ bool Browser::take_key(const ui::KeyEvent& event, Clock::time_point now) {
         run(focus_command, now);
         return true;
     }
-    if (focus_command == Command::focus_files || focus_command == Command::focus_places ||
-        focus_command == Command::focus_first_pane || focus_command == Command::focus_second_pane) {
+    if ((area().breadcrumb.editing() || filter_focused_) &&
+        (focus_command == Command::focus_files || focus_command == Command::focus_places ||
+         focus_command == Command::focus_first_pane ||
+         focus_command == Command::focus_second_pane || focus_command == Command::edit_path)) {
         run(focus_command, now);
-        return true;
-    }
-    if (command_for(event) == Command::edit_path) {
-        edit_path();
         return true;
     }
     if (area().breadcrumb.editing()) {
@@ -6547,17 +6576,8 @@ bool Browser::take_key(const ui::KeyEvent& event, Clock::time_point now) {
             area().breadcrumb.key(event);
         return true;
     }
-    if (searching_results() && command_for(event) == Command::find_files) {
-        open_search_results();
-        return true;
-    }
-    if (searching_results() && event.modifiers.alt &&
-        (event.keysym == XKB_KEY_Left || event.keysym == XKB_KEY_Right)) {
-        travel(event.keysym == XKB_KEY_Left ? -1 : 1);
-        return true;
-    }
     if (filter_focused_ && !shortcuts_.is_open() && !quick_look_.is_open()) {
-        if (command_for(event) == Command::find_files) {
+        if (owner_command(event) == Command::find_files) {
             blur_filter();
             run(Command::find_files, now);
         } else if (event.keysym == XKB_KEY_space &&
@@ -6565,7 +6585,7 @@ bool Browser::take_key(const ui::KeyEvent& event, Clock::time_point now) {
             menu_.open(filter_bounds_.x, filter_bounds_.bottom(), name_filter_menu().children,
                        true);
             filter_focused_ = false;
-        } else if (command_for(event) == Command::new_folder) {
+        } else if (owner_command(event) == Command::new_folder) {
             new_folder();
         } else if (event.keysym == XKB_KEY_Escape) {
             if (searching_results())
@@ -6598,121 +6618,35 @@ bool Browser::take_key(const ui::KeyEvent& event, Clock::time_point now) {
         redraw_();
         return true;
     }
-    const Command command = command_for(event);
-    if ((command == Command::none || command == Command::parent_folder) && !sidebar_.focused() &&
-        !quick_look_.is_open() && !shortcuts_.is_open() && !type_jump_prefix_.empty() &&
-        event.modifiers == ui::Modifiers{} &&
-        (event.keysym == XKB_KEY_BackSpace || event.keysym == XKB_KEY_Escape) &&
-        type_jump(event, now))
-        return true;
-    if (command != Command::none)
-        clear_type_jump();
-    if (event.keysym == XKB_KEY_Escape && event.modifiers == ui::Modifiers{} &&
-        (!cut_marks_.names.empty() || (clipboard_.cut && !clipboard_.paths.empty())) &&
-        !shortcuts_.is_open() && !quick_look_.is_open() && !sidebar_.focused()) {
-        clipboard_ = {};  // Escape keeps cut entries where they are; the view gets it too
-        cut_marks_ = {};
-        redraw_();
-        view_key(event, now);
-        return true;
-    }
     if (shortcuts_.is_open()) {
-        if (command == Command::show_shortcuts ||
-            (event.keysym == XKB_KEY_Escape && event.modifiers == ui::Modifiers{})) {
+        InputResolver lookup;
+        const auto resolved = lookup.resolve(
+            active_keymap(), event, {.component = InputComponent::files, .view = scope::kViews});
+        if ((resolved.invocation && resolved.invocation->command == "show_shortcuts") ||
+            (event.keysym == XKB_KEY_Escape && event.modifiers == ui::Modifiers{}))
             shortcuts_.close();
-        } else {
+        else
             shortcuts_.key(event);
-        }
-        return true;  // nothing under them reacts meanwhile
-    }
-    if (const auto folder = folder_for(event); !folder.empty()) {
-        quick_look_.close();
-        sidebar_.set_focused(false);
-        open(folder);  // The directory model checks availability on a worker and shows errors.
         return true;
     }
-    if (command == Command::select_tab) {
-        // Alt+1…9: the keysyms 1 to 9 follow each other.
-        select_tab(static_cast<std::size_t>(event.keysym - XKB_KEY_1));
+    if (binding_key(event, now))
+        return true;
+    if (pane().insights.is_open() && !sidebar_.focused() && !event.modifiers.ctrl &&
+        !event.modifiers.alt && !event.modifiers.super &&
+        (event.keysym == XKB_KEY_Tab || event.keysym == XKB_KEY_ISO_Left_Tab)) {
+        pane().insights.key(event);
         return true;
     }
-    if (quick_look_.is_open()) {
-        if (command == Command::quick_look ||
-            (event.keysym == XKB_KEY_Escape && event.modifiers == ui::Modifiers{})) {
-            quick_look_.close();
-            return true;
-        }
-        // On a text page Home, End, Page Up and Page Down move through it; Ctrl+A selects its
-        // text and Ctrl+C copies it (with nothing selected, Ctrl+C copies the file, as without
-        // Quick Look).
-        if (command >= Command::toggle_split || (command >= Command::scroll_preview_up &&
-                                                 command <= Command::scroll_preview_page_down)) {
-            return true;  // the info pane is under it, and the panes are not shown
-        }
-        if (quick_look_.text_key(event, now)) {
-            return true;
-        }
-        if (quick_look_.shows_text()) {
-            if ((event.keysym == XKB_KEY_a || event.keysym == XKB_KEY_A) &&
-                event.modifiers == ui::Modifiers{.ctrl = true}) {
-                quick_look_.select_all_text();
-                return true;
-            }
-            if (command == Command::copy) {
-                if (std::string text = quick_look_.selected_text(); !text.empty()) {
-                    copy_text(std::move(text));
-                    return true;
-                }
-            }
-        }
-        if (command != Command::none) {
-            run(command, now);
-            return true;
-        }
-        // The rest moves the view underneath; Quick Look shows where it lands.
-        const bool handled = view_key(event, now);
-        quick_look_.follow(current_folder());
-        return handled;
-    }
-    if (!sidebar_.focused()) {
-        if (info_pane_.text_key(event, now))
-            return true;
-        if (const auto id = action_for(event); !id.empty()) {
-            run_action(id);
-            return true;
-        }
-    }
-    // What is not listed for the sidebar is nothing there (Space: Quick Look shows the view's
-    // entries; F2: the sidebar's places are not renamed).
-    // F2 and Alt+Up, Alt+Down edit the sidebar's bookmarks: never the view's, off a bookmark too.
-    if (sidebar_.focused() && sidebar_.edit_key(event)) {
-        return true;
-    }
-    // entries).
-    const bool ignored = sidebar_.focused() && !listed(event, scope::kSidebar);
-    if (command != Command::none && !ignored) {
-        run(command, now);
-        return true;
-    }
-    if (sidebar_.focused()) {
-        // The view does not see keys meanwhile.
-        return listed(event, scope::kSidebar) && sidebar_.key(view_key_event(event));
-    }
-    const auto before = current_folder();
-    const auto revision = before ? before->selection_revision() : 0;
-    const bool handled = view_key(event, now);
-    if (current_folder() != before || (before && before->selection_revision() != revision))
-        info_pane_.clear_text_focus();
-    return handled;
+    return false;
 }
 
 void Browser::run(Command command, Clock::time_point now) {
     if (batch_rename_preparing_ || batch_rename_running_) {
         return;
     }
-    if (command < Command::scroll_preview_up || command > Command::scroll_preview_page_down)
+    if (!command_scrolls_preview(command))
         info_pane_.clear_text_focus();
-    if (!panes_enabled_ && command >= Command::toggle_split)
+    if (!panes_enabled_ && command_requires_panes(command))
         return;
     if (sidebar_.focused()) {
         std::string_view id;
@@ -6840,7 +6774,21 @@ void Browser::run(Command command, Clock::time_point now) {
             open_selected_tab();
             break;
         case Command::parent_folder:
-            browse_key({.keysym = XKB_KEY_Up, .text = {}, .modifiers = {.alt = true}}, now);
+            if (pane().insights.is_open()) {
+                pane().insights.up();
+                break;
+            }
+            switch (pane().mode) {
+                case Mode::columns:
+                    pane().columns.parent_directory();
+                    break;
+                case Mode::grid:
+                    pane().grid.parent_directory();
+                    break;
+                case Mode::details:
+                    pane().details.parent_directory();
+                    break;
+            }
             break;
         case Command::expand_folder:
             browse_key({.keysym = static_cast<xkb_keysym_t>(
@@ -7156,50 +7104,6 @@ void Browser::open_terminal() {
     const fs::Entry* const cursor = folder->cursor_entry();
     terminal_(cursor != nullptr && cursor->is_directory() ? folder->path() / cursor->name
                                                           : folder->path());
-}
-
-bool Browser::view_key(const ui::KeyEvent& event, Clock::time_point now) {
-    if (pane().insights.is_open()) {
-        pane().insights.key(event);
-        return true;
-    }
-    const auto scope = pane().mode == Mode::columns ? scope::kColumns
-                       : pane().mode == Mode::grid  ? scope::kGrid
-                                                    : scope::kDetails;
-    if (listed(event, scope)) {
-        clear_type_jump();
-        return browse_key(view_key_event(event), now);
-    }
-    if (keyboard_config_.vim && !event.modifiers.alt && !event.modifiers.super &&
-        (event.text.empty() || event.text.size() == 1)) {
-        auto mapped = event;
-        switch (event.keysym) {
-            case XKB_KEY_h:
-            case XKB_KEY_H:
-                mapped.keysym = XKB_KEY_Left;
-                break;
-            case XKB_KEY_j:
-            case XKB_KEY_J:
-                mapped.keysym = XKB_KEY_Down;
-                break;
-            case XKB_KEY_k:
-            case XKB_KEY_K:
-                mapped.keysym = XKB_KEY_Up;
-                break;
-            case XKB_KEY_l:
-            case XKB_KEY_L:
-                mapped.keysym = XKB_KEY_Right;
-                break;
-            default:
-                mapped.keysym = XKB_KEY_NoSymbol;
-                break;
-        }
-        if (mapped.keysym != XKB_KEY_NoSymbol) {
-            clear_type_jump();
-            return browse_key(mapped, now);
-        }
-    }
-    return !quick_look_.is_open() && type_jump(event, now);
 }
 
 bool Browser::browse_key(const ui::KeyEvent& event, Clock::time_point now) {

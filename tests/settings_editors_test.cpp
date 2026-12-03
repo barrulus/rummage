@@ -2,15 +2,21 @@
 
 #include <algorithm>
 #include <array>
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
 #include <xkbcommon/xkbcommon-keysyms.h>
 
 #include <doctest/doctest.h>
 
 #include "rummage/core/config_edit.hpp"
 #include "rummage/core/i18n.hpp"
+#include "rummage/picture/png.hpp"
 #include "rummage/theme/desktop.hpp"
 #include "rummage/ui/offscreen.hpp"
+#include "rummage/views/keymap.hpp"
 #include "rummage/views/shortcuts.hpp"
+#include "rummage/views/shortcuts_overlay.hpp"
 
 using namespace rummage;
 
@@ -27,8 +33,7 @@ struct EditorFixture {
             // Unknown keys deliberately survive the edit; the host chooses diagnostic policy.
             if (!result.actions_valid)
                 return std::string{"invalid actions"};
-            const auto problems =
-                views::configure_shortcuts(result.config.keybindings, result.config.actions, false);
+            const auto problems = views::compile_keymap(result.config).errors;
             if (!problems.empty())
                 return problems.front();
             text = std::move(changed.text);
@@ -544,4 +549,275 @@ argv = ["tool", "{file}"]
     REQUIRE(reached);
     CHECK(fixture.writes == 1);
     CHECK(core::parse_config(fixture.text, "test").config.keybindings.at("action:inspect").empty());
+}
+
+TEST_CASE("settings sequence recording remains a draft until explicitly finished") {
+    EditorFixture fixture;
+    core::BindingSpec binding;
+    binding.id = "copy-alternative";
+    binding.invocation.command = "copy";
+    fixture.editor.record_sequence(binding);
+    fixture.editor.key({.keysym = XKB_KEY_F12, .text = {}, .modifiers = {.super = true}});
+    fixture.editor.key({.keysym = XKB_KEY_c, .text = "c", .repeat = true});
+    fixture.editor.key({.keysym = XKB_KEY_c, .text = "c"});
+    CHECK(fixture.writes == 0);
+    CHECK(fixture.editor.has_drafts());
+    CHECK_FALSE(fixture.editor.commit());
+    REQUIRE(fixture.editor.recorded_keys().size() == 2);
+    REQUIRE(fixture.editor.finish_sequence());
+    CHECK(fixture.writes == 1);
+    CHECK_FALSE(fixture.editor.has_drafts());
+    const auto parsed = core::parse_config(fixture.text, "test");
+    REQUIRE(parsed.config.bindings.size() == 1);
+    CHECK(parsed.config.bindings.front().keys == std::vector<std::string>{"Super+F12", "c"});
+    CHECK(parsed.config.keybindings.empty());
+    CHECK(views::compile_keymap(parsed.config).errors.empty());
+}
+
+TEST_CASE("settings invalid sequences never persist and can be cancelled") {
+    EditorFixture fixture;
+    core::BindingSpec binding;
+    binding.id = "bad-copy";
+    binding.invocation.command = "copy";
+    fixture.editor.record_sequence(binding);
+    fixture.editor.key({.keysym = XKB_KEY_v, .text = {}, .modifiers = {.ctrl = true}});
+    CHECK_FALSE(fixture.editor.finish_sequence());
+    CHECK_FALSE(fixture.editor.error().empty());
+    CHECK(fixture.editor.recording());
+    CHECK(fixture.writes == 0);
+    fixture.editor.key({.keysym = XKB_KEY_Escape, .text = {}});
+    CHECK_FALSE(fixture.editor.has_drafts());
+    CHECK_FALSE(fixture.editor.recording());
+    CHECK(fixture.text.empty());
+}
+
+TEST_CASE("settings can record Escape without cancelling the recording") {
+    EditorFixture fixture;
+    core::BindingSpec binding;
+    binding.id = "escape-test";
+    binding.invocation.command = "copy";
+    fixture.editor.record_sequence(binding);
+    fixture.editor.record_escape();
+    CHECK(fixture.editor.recording());
+    CHECK(fixture.editor.recorded_keys() == std::vector<std::string>{"Escape"});
+    fixture.editor.key({.keysym = XKB_KEY_Escape, .text = {}, .modifiers = {.alt = true}});
+    CHECK(fixture.editor.recorded_keys().size() == 2);
+    CHECK(fixture.writes == 0);
+    fixture.editor.cancel_sequence();
+    CHECK_FALSE(fixture.editor.has_drafts());
+}
+
+TEST_CASE("settings alternatives can be removed independently and inherited bindings disabled") {
+    EditorFixture fixture;
+    core::BindingSpec first;
+    first.id = "copy-one";
+    first.keys = {"Super+F11"};
+    first.invocation.command = "copy";
+    auto second = first;
+    second.id = "copy-two";
+    second.keys = {"Super+F12"};
+    REQUIRE(fixture.editor.assign_binding(first));
+    REQUIRE(fixture.editor.assign_binding(second));
+    REQUIRE(fixture.editor.reset_binding("copy-one"));
+    auto parsed = core::parse_config(fixture.text, "test");
+    REQUIRE(parsed.config.bindings.size() == 1);
+    CHECK(parsed.config.bindings.front().id == "copy-two");
+    const auto compiled = views::compile_keymap(parsed.config);
+    REQUIRE(compiled.keymap);
+    const auto inherited = std::ranges::find_if(compiled.keymap->bindings, [](const auto& binding) {
+        return binding.source == views::BindingSource::preset &&
+               binding.spec.invocation.command == "copy";
+    });
+    REQUIRE(inherited != compiled.keymap->bindings.end());
+    const auto id = inherited->spec.id;
+    REQUIRE(fixture.editor.disable_binding(id));
+    parsed = core::parse_config(fixture.text, "test");
+    CHECK(std::ranges::any_of(parsed.config.bindings, [&](const auto& binding) {
+        return binding.id == id && binding.disabled;
+    }));
+    REQUIRE_MESSAGE(fixture.editor.reset_binding(id), fixture.editor.error());
+    parsed = core::parse_config(fixture.text, "test");
+    CHECK(parsed.config.bindings.size() == 1);
+    CHECK(views::compile_keymap(parsed.config).errors.empty());
+}
+
+TEST_CASE("removing a structured binding retains adjacent tables and comments") {
+    const std::string original = R"toml(# header
+[keyboard]
+preset = "desktop"
+[[bindings]]
+id = "one"
+keys = ["Super+F11"]
+command = "copy"
+args = {}
+# keep this comment
+[[bindings]]
+id = "two"
+keys = ["Super+F12"]
+command = "paste"
+[font]
+size = 15
+)toml";
+    const auto removed = core::edit_config_text(original, {{"bindings[0]", "", "", true}});
+    REQUIRE(removed.error.empty());
+    CHECK(removed.text.find("# header") != std::string::npos);
+    CHECK(removed.text.find("# keep this comment") != std::string::npos);
+    const auto parsed = core::parse_config(removed.text, "test");
+    REQUIRE(parsed.validation_errors.empty());
+    REQUIRE(parsed.config.bindings.size() == 1);
+    CHECK(parsed.config.bindings.front().id == "two");
+    CHECK(parsed.config.font.size == 15);
+}
+
+TEST_CASE("settings sequence controls capture keys without executing or saving early") {
+    ui::Offscreen surface{760, 680};
+    ui::FontSystem fonts;
+    ui::Renderer renderer{fonts};
+    EditorFixture fixture;
+    fixture.editor.focus_shortcut("copy");
+    std::vector<core::AccessibleNode> nodes;
+    const auto draw = [&] {
+        ui::AccessibleFrame frame;
+        renderer.begin_frame(760, 680, 1, {});
+        fixture.editor.draw(renderer, {0, 0, 760, 680}, theme::Palette{});
+        renderer.end_frame();
+        nodes = frame.nodes;
+    };
+    draw();
+    const auto record =
+        std::ranges::find(nodes, std::string{"Record shortcut"}, &core::AccessibleNode::name);
+    REQUIRE(record != nodes.end());
+    fixture.editor.pointer({.kind = ui::PointerEvent::Kind::press,
+                            .x = static_cast<float>(record->bounds.x + 8),
+                            .y = static_cast<float>(record->bounds.y + 8),
+                            .button = ui::PointerButton::left});
+    REQUIRE(fixture.editor.recording());
+    fixture.editor.key({.keysym = XKB_KEY_F12, .text = {}, .modifiers = {.super = true}});
+    fixture.editor.key({.keysym = XKB_KEY_c, .text = "c"});
+    draw();
+    CHECK(fixture.writes == 0);
+    CHECK(std::ranges::any_of(nodes,
+                              [](const auto& node) { return node.name == "Finish recording"; }));
+    CHECK(std::ranges::any_of(nodes,
+                              [](const auto& node) { return node.name == "Cancel recording"; }));
+    fixture.editor.key({.keysym = XKB_KEY_Return, .text = {}, .modifiers = {.ctrl = true}});
+    REQUIRE(fixture.writes == 1);
+    const auto parsed = core::parse_config(fixture.text, "capture test");
+    REQUIRE(parsed.config.bindings.size() == 1);
+    const auto& binding = parsed.config.bindings.front();
+    CHECK(binding.invocation.command == "copy");
+    CHECK(binding.keys == std::vector<std::string>{"Super+F12", "c"});
+    const auto compiled = views::compile_keymap(parsed.config);
+    REQUIRE(compiled.errors.empty());
+    views::InputResolver resolver;
+    CHECK(resolver
+              .resolve(compiled.keymap,
+                       {.keysym = XKB_KEY_F12, .text = {}, .modifiers = {.super = true}}, {})
+              .kind == views::ResolveKind::pending);
+    const auto resolved = resolver.resolve(compiled.keymap, {.keysym = XKB_KEY_c, .text = "c"}, {});
+    REQUIRE(resolved.invocation);
+    CHECK(resolved.invocation->command == "copy");
+    REQUIRE(fixture.editor.disable_binding(binding.id));
+    REQUIRE(fixture.editor.reset_binding(binding.id));
+    CHECK(core::parse_config(fixture.text, "capture test").config.bindings.empty());
+}
+
+TEST_CASE("keyboard discovery renders sequences and recording controls in small scaled windows") {
+    const auto capture = [](const char* name, int width, int height, float scale,
+                            const auto& render) {
+        const auto pixel_width = static_cast<int>(static_cast<float>(width) * scale);
+        const auto pixel_height = static_cast<int>(static_cast<float>(height) * scale);
+        ui::Offscreen surface{pixel_width, pixel_height};
+        ui::FontSystem fonts;
+        ui::Renderer renderer{fonts};
+        renderer.begin_frame(pixel_width, pixel_height, scale, {});
+        render(renderer, ui::Rect{0, 0, static_cast<float>(width), static_cast<float>(height)});
+        renderer.end_frame();
+        if (const char* directory = std::getenv("RUMMAGE_KEYBOARD_SNAPSHOT_DIR")) {
+            std::filesystem::create_directories(directory);
+            std::vector<std::uint8_t> pixels(
+                static_cast<std::size_t>(pixel_width * pixel_height * 4));
+            glReadPixels(0, 0, pixel_width, pixel_height, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
+            const auto stride = static_cast<std::size_t>(pixel_width * 4);
+            for (int y = 0; y < pixel_height / 2; ++y)
+                std::swap_ranges(
+                    pixels.begin() +
+                        static_cast<std::ptrdiff_t>(static_cast<std::size_t>(y) * stride),
+                    pixels.begin() +
+                        static_cast<std::ptrdiff_t>(static_cast<std::size_t>(y + 1) * stride),
+                    pixels.begin() + static_cast<std::ptrdiff_t>(
+                                         static_cast<std::size_t>(pixel_height - y - 1) * stride));
+            const auto png =
+                picture::encode_png({.width = static_cast<std::uint32_t>(pixel_width),
+                                     .height = static_cast<std::uint32_t>(pixel_height),
+                                     .rgba = std::move(pixels)});
+            std::ofstream output{std::filesystem::path{directory} / name, std::ios::binary};
+            output.write(reinterpret_cast<const char*>(png.data()),
+                         static_cast<std::streamsize>(png.size()));
+            REQUIRE(output.good());
+        }
+    };
+    EditorFixture fixture;
+    core::BindingSpec binding;
+    binding.id = "long-description";
+    binding.invocation.command = "copy";
+    binding.description = "Copy the selected files and folders using this alternative sequence";
+    fixture.editor.record_sequence(binding);
+    fixture.editor.key({.keysym = XKB_KEY_F12, .text = {}, .modifiers = {.super = true}});
+    fixture.editor.key({.keysym = XKB_KEY_c, .text = "c"});
+    capture("recording-small.png", 360, 640, 1.5F, [&](auto& renderer, const auto& bounds) {
+        fixture.editor.draw(renderer, bounds, theme::Palette{});
+    });
+    CHECK(fixture.writes == 0);
+    REQUIRE(fixture.editor.finish_sequence());
+
+    struct RestoreKeymap {
+        ~RestoreKeymap() { static_cast<void>(views::configure_keymap({})); }
+    } restore;
+
+    const auto config = core::parse_config(fixture.text, "capture test").config;
+    REQUIRE(views::configure_keymap(config).empty());
+    views::ShortcutsOverlay overlay{[] {}};
+    overlay.open();
+    overlay.key({.keysym = XKB_KEY_F12, .text = "F12"});
+    capture("bindings-small.png", 420, 640, 1.5F, [&](auto& renderer, const auto& bounds) {
+        overlay.draw(renderer, bounds, theme::Palette{});
+    });
+    std::vector<std::pair<std::string, std::string>> continuations{
+        {"c", "Copy the selected files and folders"},
+        {"Shift+d", "Go to Downloads"},
+        {"Alt+F12", "An intentionally long translated continuation description"}};
+    capture("continuations-small.png", 360, 240, 1.5F, [&](auto& renderer, const auto& bounds) {
+        views::ShortcutsOverlay::draw_continuations(renderer, bounds, theme::Palette{},
+                                                    continuations);
+    });
+}
+
+TEST_CASE("removing inline and nested structured records preserves the remaining configuration") {
+    SUBCASE("inline array") {
+        const auto removed = core::edit_config_text(
+            "# keep\nbindings = [{id='one', keys=['Super+F11'], command='copy'}, "
+            "{id='two', keys=['Super+F12'], command='paste'}]\n[font]\nsize=15\n",
+            {{"bindings[0]", "", "", true}});
+        REQUIRE_MESSAGE(removed.error.empty(), removed.error);
+        CHECK(removed.text.starts_with("# keep\n"));
+        const auto parsed = core::parse_config(removed.text, "test");
+        REQUIRE(parsed.validation_errors.empty());
+        REQUIRE(parsed.config.bindings.size() == 1);
+        CHECK(parsed.config.bindings.front().id == "two");
+        CHECK(parsed.config.font.size == 15);
+    }
+    SUBCASE("nested arguments") {
+        const auto removed = core::edit_config_text(
+            "[[bindings]]\nid='one'\nkeys=['Super+F11']\ncommand='go_to'\n"
+            "[bindings.args]\npath='~/Downloads'\n"
+            "[[bindings]]\nid='two'\nkeys=['Super+F12']\ncommand='copy'\n[font]\nsize=15\n",
+            {{"bindings[0]", "", "", true}});
+        REQUIRE_MESSAGE(removed.error.empty(), removed.error);
+        const auto parsed = core::parse_config(removed.text, "test");
+        REQUIRE(parsed.validation_errors.empty());
+        REQUIRE(parsed.config.bindings.size() == 1);
+        CHECK(parsed.config.bindings.front().id == "two");
+        CHECK(parsed.config.font.size == 15);
+    }
 }

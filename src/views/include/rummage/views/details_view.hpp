@@ -33,6 +33,7 @@
 #include "rummage/views/info_pane.hpp"
 #include "rummage/views/item_bounds.hpp"
 #include "rummage/views/list_size.hpp"
+#include "rummage/views/navigation.hpp"
 
 namespace rummage::views {
 
@@ -111,6 +112,7 @@ public:
 
     // The order as remembered (views::State): by key, reversed or not.
     void set_sort(fs::SortKey key, bool descending);
+    void set_directories_first(bool first);
 
     // The rows' size (ListSize, kListSizes[index]), as the window sets it: no zoom handler call.
     void set_list_size(std::size_t index);
@@ -153,6 +155,11 @@ public:
     void pointer(const ui::PointerEvent& event, Clock::time_point now);
     // false when event is not one of its keys.
     bool key(const ui::KeyEvent& event, Clock::time_point now);
+    bool navigate(const NavigationRequest& request);
+    bool enter_directory();
+    bool parent_directory();
+    bool find_next(std::string_view query, bool backwards = false, bool include_current = false);
+    [[nodiscard]] std::size_t find_match_count(std::string_view query);
 
     // Select the first matching row in the expanded tree's visible order.
     bool jump_to_prefix(std::string_view prefix);

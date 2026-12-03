@@ -89,6 +89,9 @@ void Browser::toggle_split() {
 }
 
 void Browser::focus_pane(std::size_t index) {
+    cancel_key_sequence();
+    if (const auto folder = current_folder())
+        folder->end_visual();
     if (!split_visible_ || index >= areas_.size() || !areas_[index] || index == active_area_)
         return;
     ++path_navigation_generation_;

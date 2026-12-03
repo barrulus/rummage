@@ -599,6 +599,71 @@ void GridView::pointer(const ui::PointerEvent& event, Clock::time_point now) {
     }
 }
 
+bool GridView::enter_directory() {
+    if (!folder_ || folder_->is_external_collection())
+        return false;
+    const auto* entry = folder_->single_selection();
+    if (!entry || !entry->is_directory())
+        return false;
+    enter();
+    return true;
+}
+
+bool GridView::parent_directory() {
+    if (!folder_ || folder_->is_collection())
+        return false;
+    const auto& path = folder_->path();
+    if (path.filename().empty() || path == path.parent_path())
+        return false;
+    go_up();
+    return true;
+}
+
+bool GridView::navigate(const NavigationRequest& request) {
+    if (!folder_)
+        return false;
+    auto& folder = *folder_;
+    using Target = NavigationRequest::Target;
+    if (folder.entries().empty())
+        return true;
+    const auto columns = std::max<std::size_t>(1, columns_);
+    if (request.target == Target::first)
+        folder.set_cursor(0, request.selection);
+    else if (request.target == Target::last)
+        folder.set_cursor(folder.entries().size() - 1, request.selection);
+    else if (request.target != Target::relative) {
+        const auto row = viewport_row(request.target, scroller_.offset() - kPadding, area_.height,
+                                      cell_height(), rows());
+        const auto column = folder.cursor().value_or(0) % columns;
+        folder.set_cursor(std::min(folder.entries().size() - 1, row * columns + column),
+                          request.selection);
+    } else {
+        const bool horizontal = request.direction == NavigationRequest::Direction::left ||
+                                request.direction == NavigationRequest::Direction::right;
+        const auto delta = navigation_distance(request, area_.height, cell_height()) *
+                           (horizontal ? 1 : static_cast<std::ptrdiff_t>(columns));
+        if (horizontal || request.amount != NavigationRequest::Amount::item)
+            folder.move_cursor(delta, request.selection, horizontal && wrap_navigation_);
+        else if (!folder.cursor())
+            folder.set_cursor(0, request.selection);
+        else {
+            const auto current = *folder.cursor();
+            auto row = static_cast<std::ptrdiff_t>(current / columns) +
+                       delta / static_cast<std::ptrdiff_t>(columns);
+            const auto row_count = static_cast<std::ptrdiff_t>(rows());
+            row = wrap_navigation_ ? ((row % row_count) + row_count) % row_count
+                                   : std::clamp(row, std::ptrdiff_t{0}, row_count - 1);
+            if (!wrap_navigation_ && static_cast<std::size_t>(row) == current / columns)
+                return true;
+            folder.set_cursor(std::min(folder.entries().size() - 1,
+                                       static_cast<std::size_t>(row) * columns + current % columns),
+                              request.selection);
+        }
+    }
+    redraw_();
+    return true;
+}
+
 bool GridView::key(const ui::KeyEvent& event, Clock::time_point /*now*/) {
     if (!folder_) {
         return false;

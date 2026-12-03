@@ -23,6 +23,7 @@
 #include "rummage/ui/seat.hpp"
 #include "rummage/ui/text_field.hpp"
 #include "rummage/views/list_size.hpp"
+#include "rummage/views/navigation.hpp"
 
 namespace rummage::views {
 
@@ -180,6 +181,7 @@ public:
     // A key while the keyboard is in the sidebar: false when it is not one of its keys. Enter
     // and Escape hand the keyboard back (focused() turns false).
     bool key(const ui::KeyEvent& event);
+    bool navigate(const NavigationRequest& request);
 
     // The keyboard is in the sidebar: its cursor shows, starting on the current place.
     void set_focused(bool focused);
@@ -273,6 +275,7 @@ private:
     }
 
     void rebuild();
+    void reveal_cursor();
     using NodeId = std::pair<std::string, std::filesystem::path>;
     void append_tree(fs::Place place, std::size_t depth, const std::string& root, bool link = false,
                      bool logical = false);

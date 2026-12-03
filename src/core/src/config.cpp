@@ -59,6 +59,10 @@ public:
 
     enum class Severity { ignored_unknown, validation_error };
 
+    [[nodiscard]] std::string location(const toml::source_region& where) const {
+        return std::format("{}:{}:{}", source_, where.begin.line, where.begin.column);
+    }
+
     void report(const toml::source_region& where, std::string_view what,
                 Severity severity = Severity::validation_error) {
         problems_.push_back(
@@ -349,6 +353,99 @@ bool read_actions(const toml::node& node, Reader& reader, std::vector<Action>& a
     return valid;
 }
 
+bool read_bindings(const toml::node& node, Reader& reader, std::vector<BindingSpec>& bindings) {
+    const auto* array = node.as_array();
+    if (!array) {
+        reader.report(node.source(), "bindings must be an array of [[bindings]] tables");
+        return false;
+    }
+    if (array->size() > kMaximumBindings) {
+        reader.report(node.source(), "bindings exceeds the limit of 4096 records");
+        return false;
+    }
+    bool valid = true;
+    std::unordered_set<std::string> ids;
+    for (const auto& value : *array) {
+        const auto fail = [&](const toml::node& at, std::string message) {
+            valid = false;
+            reader.report(at.source(), "bindings: " + message);
+        };
+        const auto* table = value.as_table();
+        if (!table) {
+            fail(value, "each record must be a table");
+            continue;
+        }
+        BindingSpec binding;
+        binding.source = reader.location(value.source());
+        for (const auto& [key, field] : *table) {
+            const auto name = key.str();
+            if (name == "id" || name == "context" || name == "command" || name == "description") {
+                const auto text = field.value<std::string>();
+                if (!text || (text->empty() && name != "description") || text->size() > 4096) {
+                    fail(field,
+                         std::string{name} + " must be a nonempty string of at most 4096 bytes");
+                    continue;
+                }
+                if (name == "id")
+                    binding.id = *text;
+                if (name == "context")
+                    binding.context = *text;
+                if (name == "command")
+                    binding.invocation.command = *text;
+                if (name == "description")
+                    binding.description = *text;
+            } else if (name == "disabled") {
+                if (const auto flag = field.value<bool>())
+                    binding.disabled = *flag;
+                else
+                    fail(field, "disabled must be a boolean");
+            } else if (name == "keys") {
+                const auto* keys = field.as_array();
+                if (!keys || keys->empty() || keys->size() > kMaximumSequenceLength) {
+                    fail(field, "keys must contain from 1 to 8 chord strings (one sequence)");
+                    continue;
+                }
+                for (const auto& key_value : *keys) {
+                    const auto chord = key_value.value<std::string>();
+                    if (!chord || chord->empty() || chord->size() > 128)
+                        fail(key_value,
+                             "each chord must be a nonempty string of at most 128 bytes");
+                    else
+                        binding.keys.push_back(*chord);
+                }
+            } else if (name == "args") {
+                const auto* args = field.as_table();
+                if (!args || args->size() > 16) {
+                    fail(field, "args must be a table with at most 16 arguments");
+                    continue;
+                }
+                for (const auto& [arg, item] : *args) {
+                    if (const auto* text = item.as_string(); text && text->get().size() <= 4096)
+                        binding.invocation.args.emplace(arg.str(), text->get());
+                    else if (const auto* number = item.as_integer())
+                        binding.invocation.args.emplace(arg.str(), number->get());
+                    else if (const auto* flag = item.as_boolean())
+                        binding.invocation.args.emplace(arg.str(), flag->get());
+                    else
+                        fail(item,
+                             "argument values must be strings (at most 4096 bytes), integers or "
+                             "booleans");
+                }
+            } else {
+                fail(field, "unknown field '" + std::string{name} + "'");
+            }
+        }
+        if (binding.id.empty())
+            fail(value, "id is required");
+        else if (!ids.insert(binding.id).second)
+            fail(value, "duplicate id '" + binding.id + "'");
+        if (!binding.disabled && (binding.keys.empty() || binding.invocation.command.empty()))
+            fail(value, "enabled records require keys and command");
+        bindings.push_back(std::move(binding));
+    }
+    return valid;
+}
+
 void read_document(const toml::table& root, Reader& reader, ConfigResult& result) {
     Config& config = result.config;
     for (const auto& [key, node] : root) {
@@ -608,6 +705,8 @@ void read_document(const toml::table& root, Reader& reader, ConfigResult& result
                       else
                           reader.report(value.source(), path + " must be right or sidebar");
                   }}});
+        } else if (key.str() == "bindings") {
+            result.bindings_valid = read_bindings(node, reader, config.bindings);
         } else if (key.str() == "keybindings") {
             if (const auto* table = node.as_table()) {
                 for (const auto& [name, value] : *table) {
@@ -662,9 +761,21 @@ void read_document(const toml::table& root, Reader& reader, ConfigResult& result
                   }}});
         } else if (key.str() == "keyboard") {
             reader.read_section(node, "keyboard",
-                                {{"type_to_jump",
+                                {{"preset",
+                                  [&](const toml::node& value, const std::string& path) {
+                                      const auto preset = value.value<std::string>();
+                                      if (preset && (*preset == "desktop" || *preset == "yazi"))
+                                          config.keyboard.preset = *preset;
+                                      else {
+                                          result.bindings_valid = false;
+                                          reader.report(value.source(),
+                                                        path + " must be desktop or yazi");
+                                      }
+                                  }},
+                                 {"type_to_jump",
                                   [&](const toml::node& value, const std::string& path) {
                                       reader.read_bool(value, path, config.keyboard.type_to_jump);
+                                      config.keyboard.type_to_jump_explicit = value.is_boolean();
                                   }},
                                  {"vim",
                                   [&](const toml::node& value, const std::string& path) {
@@ -1008,6 +1119,8 @@ ConfigResult parse_config(std::string_view text, std::string_view source) {
         root = toml::parse(text, source);
         result.from_file = true;
         read_document(root, reader, result);
+        if (!result.config.keyboard.type_to_jump_explicit)
+            result.config.keyboard.type_to_jump = result.config.keyboard.preset != "yazi";
         if (const auto* menu = root.get("context_menu")) {
             result.context_menu_valid =
                 read_menu_layout(*menu, reader, result.config.actions, result.config.context_menu);
@@ -1015,6 +1128,7 @@ ConfigResult parse_config(std::string_view text, std::string_view source) {
     } catch (const toml::parse_error& e) {
         result.actions_valid = false;
         result.context_menu_valid = false;
+        result.bindings_valid = false;
         reader.report(e.source(), std::format("{}; the whole file is ignored, using defaults",
                                               e.description()));
     }

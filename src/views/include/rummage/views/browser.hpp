@@ -44,6 +44,7 @@
 #include "rummage/views/grid_view.hpp"
 #include "rummage/views/info_pane.hpp"
 #include "rummage/views/insights_view.hpp"
+#include "rummage/views/keymap.hpp"
 #include "rummage/views/location_dialog.hpp"
 #include "rummage/views/name_editor.hpp"
 #include "rummage/views/pane.hpp"
@@ -63,6 +64,8 @@
 #include "rummage/views/undo.hpp"
 
 namespace rummage::views {
+
+struct CommandAvailability;
 
 // The window's content: the column view, the grid or the details table, one at a time, and Quick
 // Look over them (Space opens it on the entry under the cursor; Space, Escape or a click close it;
@@ -313,8 +316,16 @@ public:
     // The sidebar (shown at start; left out when the window is too narrow for it).
     void set_sidebar_visible(bool visible);
 
+    // Apply per-window runtime flags after publishing the complete keymap configuration.
     void set_keyboard_config(const core::Config::Keyboard& config) {
+        const bool type_jump =
+            config.preset == "yazi" && !config.type_to_jump_explicit ? false : config.type_to_jump;
+        if (keyboard_config_.preset != config.preset || keyboard_config_.vim != config.vim ||
+            keyboard_config_.wrap != config.wrap || keyboard_config_.type_to_jump != type_jump ||
+            keyboard_config_.type_to_jump_explicit != config.type_to_jump_explicit)
+            cancel_key_sequence();
         keyboard_config_ = config;
+        keyboard_config_.type_to_jump = type_jump;
         clear_type_jump();
     }
 
@@ -531,6 +542,8 @@ public:
     [[nodiscard]] std::optional<std::chrono::milliseconds> ambient_interval() const;
 
     void set_effects_active(bool active) {
+        if (!active)
+            cancel_key_sequence();
         if (effects_active_ != active)
             ambient_tick_ = {};
         effects_active_ = active;
@@ -539,6 +552,25 @@ public:
     void pointer(const ui::PointerEvent& event, Clock::time_point now);
     // false when event did nothing: no shortcut (shortcuts()) where the keyboard is.
     bool key(const ui::KeyEvent& event, Clock::time_point now);
+    void cancel_key_sequence();
+    // Explicit application controls which remain available to a focused input owner.
+    [[nodiscard]] Command owner_command(const ui::KeyEvent& event) const;
+    [[nodiscard]] std::optional<ui::KeyEvent> resolve_component_key(const ui::KeyEvent& event,
+                                                                    InputComponent component,
+                                                                    Clock::time_point now);
+
+    void set_close_window(std::function<void()> close) { close_window_ = std::move(close); }
+
+    void set_picker_control_handler(std::function<void(const core::CommandInvocation&)> handler) {
+        picker_control_ = std::move(handler);
+    }
+
+    [[nodiscard]] bool key_sequence_pending() const { return key_resolver_.pending(); }
+
+    // Shared validated command path for bindings and command presentation.
+    void execute_command(const core::CommandInvocation& invocation, Clock::time_point now);
+    [[nodiscard]] CommandAvailability command_availability(
+        const core::CommandInvocation& invocation) const;
 
     // The view shown is still loading, its thumbnails are being made, or a new folder or a rename
     // is on its way (snapshots, tests).
@@ -971,6 +1003,18 @@ private:
     bool type_jump(const ui::KeyEvent& event, Clock::time_point now);
     bool match_type_jump();
     core::Config::Keyboard keyboard_config_;
+    InputResolver key_resolver_;
+    std::function<void()> close_window_;
+    std::function<void(const core::CommandInvocation&)> picker_control_;
+    core::EventLoop::SourceId key_help_timer_{};
+    std::optional<InputContext> key_context_;
+    const Pane* key_pane_{};
+    std::weak_ptr<Folder> key_folder_;
+    std::weak_ptr<Folder> key_find_folder_;
+    const void* key_owner_{};
+    std::uint64_t key_identity_{};
+    std::uint64_t key_generation_{};
+
     std::string type_jump_prefix_;
     std::weak_ptr<Folder> type_jump_folder_;
     Mode type_jump_mode_{Mode::columns};
@@ -1071,8 +1115,17 @@ private:
     void transfer_done(const fs::TransferRequest& request, const fs::TransferResult& result);
     void ask(const fs::Conflict& conflict, std::function<void(fs::Resolution)> answer);
     bool take_key(const ui::KeyEvent& event, Clock::time_point now);
+    [[nodiscard]] std::string keys_for(Command command) const;
+    [[nodiscard]] std::string keys_for_binding(std::string_view id) const;
+    [[nodiscard]] std::string keys_for_action(std::string_view id) const;
+    [[nodiscard]] std::string binding_hint(std::string_view id, bool action = false) const;
+    bool binding_key(const ui::KeyEvent& event, Clock::time_point now);
+    bool terminal_binding_key(const ui::KeyEvent& event, Clock::time_point now);
+    void sync_key_context();
+    void open_name_find();
+    void find_name(bool backwards, bool include_current = false);
+
     void take_pointer(const ui::PointerEvent& event, Clock::time_point now);
-    bool view_key(const ui::KeyEvent& event, Clock::time_point now);
     bool browse_key(const ui::KeyEvent& event, Clock::time_point now);
     void focus_files();
     void edit_path();
@@ -1292,7 +1345,7 @@ private:
     std::function<void()> open_config_;
     std::function<void(const core::ConfigResult&)> settings_applied_;
     ContextMenu menu_;
-    enum class PaletteUse : std::uint8_t { commands, files, pattern, transfers };
+    enum class PaletteUse : std::uint8_t { commands, files, pattern, transfers, names };
     PaletteUse palette_use_{PaletteUse::commands};
     std::optional<std::uint64_t> transfer_task_id_;
     bool pattern_selection_enabled_{true};

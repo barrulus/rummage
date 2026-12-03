@@ -1,13 +1,17 @@
 #pragma once
 
 #include <functional>
+#include <span>
+#include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "rummage/theme/palette.hpp"
 #include "rummage/ui/geometry.hpp"
 #include "rummage/ui/renderer.hpp"
 #include "rummage/ui/seat.hpp"
+#include "rummage/ui/text_field.hpp"
 
 namespace rummage::views {
 
@@ -37,6 +41,12 @@ public:
 
     void draw(ui::Renderer& renderer, const ui::Rect& bounds, const theme::Palette& palette);
 
+    // Paint-only continuation hint. Its owner supplies the independent help delay;
+    // this card never opens the overlay or takes keyboard/pointer focus.
+    static void draw_continuations(
+        ui::Renderer& renderer, const ui::Rect& bounds, const theme::Palette& palette,
+        std::span<const std::pair<std::string, std::string>> continuations);
+
 private:
     std::function<void()> redraw_;
     void scroll_to(float offset);
@@ -64,6 +74,22 @@ private:
     bool keyboard_focus_{false};
     void set_expanded(bool expanded);
     void reveal_group();
+
+    struct BindingRow {
+        std::string id, group, keys, action, context, source;
+        std::vector<std::string> key_lines, action_lines;
+        float height{42};
+    };
+
+    std::vector<BindingRow> rows_;
+    std::uint64_t generation_{0};
+    ui::TextField search_;
+    ui::Rect search_bounds_;
+    bool search_focused_{true};
+    float prepared_width_{-1};
+    void refresh_bindings();
+    [[nodiscard]] bool row_visible(const BindingRow& row) const;
+    [[nodiscard]] float rows_height(std::string_view group) const;
 };
 
 }  // namespace rummage::views

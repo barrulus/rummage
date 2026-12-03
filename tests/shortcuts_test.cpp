@@ -567,12 +567,12 @@ TEST_CASE("shortcuts: overflow is reachable by wheel, keyboard and scrollbar") {
     // Content clicks leave the reference open, while the scrollbar can be dragged to the end.
     overlay.pointer({.kind = rummage::ui::PointerEvent::Kind::press,
                      .x = 100,
-                     .y = 180,
+                     .y = 220,
                      .button = rummage::ui::PointerButton::left});
     CHECK(overlay.is_open());
     overlay.pointer({.kind = rummage::ui::PointerEvent::Kind::press,
                      .x = 576,
-                     .y = 128,
+                     .y = 168,
                      .button = rummage::ui::PointerButton::left});
     overlay.pointer({.kind = rummage::ui::PointerEvent::Kind::motion, .x = 576, .y = 440});
     CHECK(overlay.scroll_offset() == overlay.max_scroll());
@@ -601,12 +601,12 @@ TEST_CASE("shortcuts: groups start collapsed and toggle by mouse and keyboard") 
     // General is the first header; clicking either its title or row toggles it.
     overlay.pointer({.kind = rummage::ui::PointerEvent::Kind::press,
                      .x = 100,
-                     .y = 140,
+                     .y = 180,
                      .button = rummage::ui::PointerButton::left});
     REQUIRE(overlay.max_scroll() > 0.0F);
     overlay.pointer({.kind = rummage::ui::PointerEvent::Kind::press,
                      .x = 500,
-                     .y = 140,
+                     .y = 180,
                      .button = rummage::ui::PointerButton::left});
     CHECK(overlay.max_scroll() == 0.0F);
     overlay.key(chord(XKB_KEY_Tab, {}));
