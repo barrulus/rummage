@@ -385,12 +385,14 @@ CommandAvailability Browser::command_availability(const core::CommandInvocation&
         (invocation.command == "enter_directory" || invocation.command == "sort" ||
          invocation.command == "visual_select" || invocation.command == "visual_deselect" ||
          invocation.command == "toggle_selection_next" ||
-         invocation.command == "toggle_selection" || invocation.command == "select_all" ||
-         invocation.command == "invert_selection" || invocation.command == "clear_selection" ||
-         invocation.command == "open_with" || invocation.command == "paste_link" ||
-         invocation.command == "create_link" || invocation.command == "copy_value" ||
-         invocation.command == "reveal_link_target" || invocation.command == "find_name" ||
-         invocation.command == "find_next" || invocation.command == "find_previous"))
+         (argument<bool>(invocation, "persistent") &&
+          (invocation.command == "toggle_selection" || invocation.command == "select_all" ||
+           invocation.command == "invert_selection")) ||
+         invocation.command == "clear_selection" || invocation.command == "open_with" ||
+         invocation.command == "paste_link" || invocation.command == "create_link" ||
+         invocation.command == "copy_value" || invocation.command == "reveal_link_target" ||
+         invocation.command == "find_name" || invocation.command == "find_next" ||
+         invocation.command == "find_previous"))
         return unavailable(i18n::mark("Use Show in Folder for file actions"));
     const auto folder = current_folder();
     if (invocation.command == "enter_directory") {
@@ -488,10 +490,13 @@ void Browser::execute_command(const core::CommandInvocation& invocation, Clock::
                 mapped.keysym =
                     request->direction == Direction::up ? XKB_KEY_Page_Up : XKB_KEY_Page_Down;
             } else {
-                mapped.keysym = request->direction == Direction::up     ? XKB_KEY_Up
-                                : request->direction == Direction::down ? XKB_KEY_Down
-                                : request->direction == Direction::left ? XKB_KEY_Left
-                                                                        : XKB_KEY_Right;
+                mapped.keysym =
+                    request->direction == Direction::up || request->direction == Direction::previous
+                        ? XKB_KEY_Up
+                    : request->direction == Direction::down || request->direction == Direction::next
+                        ? XKB_KEY_Down
+                    : request->direction == Direction::left ? XKB_KEY_Left
+                                                            : XKB_KEY_Right;
                 if (request->amount == Amount::half_page) {
                     const auto distance =
                         navigation_distance(*request, pane().insights.list_bounds().height, 44);
@@ -614,10 +619,14 @@ void Browser::execute_command(const core::CommandInvocation& invocation, Clock::
         if (kind == "directory" || kind == "directory_url")
             paths.push_back(folder->path());
         else {
-            const auto names = targets(*folder);
-            for (const auto& entry : folder->entries())
-                if (std::ranges::find(names, entry.key()) != names.end())
-                    paths.push_back(folder->path_of(entry));
+            const auto names = folder->selected_names();
+            if (names.empty()) {
+                if (const auto* entry = folder->cursor_entry())
+                    paths.push_back(folder->path_of(*entry));
+            } else
+                for (const auto& entry : folder->entries())
+                    if (std::ranges::find(names, entry.key()) != names.end())
+                        paths.push_back(folder->path_of(entry));
         }
         std::string text;
         if (kind == "url" || kind == "directory_url")

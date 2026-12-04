@@ -828,6 +828,34 @@ TEST_CASE("key controls: Yazi copy-value sequences and yank cancellation use the
     CHECK(cleared);
 }
 
+TEST_CASE("key controls: Yazi copy path uses the unmarked collection cursor's original path") {
+    Fixture f;
+    core::Config config;
+    config.keyboard.preset = "yazi";
+    f.configure(config);
+    REQUIRE(f.settle());
+    f.browser.set_mode(Browser::Mode::grid);
+    auto folder =
+        std::make_shared<views::Folder>(f.loop, f.pool, f.watcher, fs::MimeDatabase::load(), [] {});
+    folder->replace_collection({fs::Entry{.name = "alpha.txt",
+                                          .kind = fs::EntryKind::file,
+                                          .identity = "result:1",
+                                          .location = f.root / "alpha.txt"}},
+                               "Results", 1);
+    f.browser.grid().show(folder);
+    folder->set_cursor(0, views::SelectMode::replace);
+    folder->clear_marks();
+    REQUIRE(folder->selected_names().empty());
+    std::vector<views::SystemClipboard::Format> offered;
+    views::SystemClipboard clipboard{};
+    clipboard.offer = [&](auto formats) { offered = std::move(formats); };
+    f.browser.set_system_clipboard(std::move(clipboard));
+    REQUIRE(f.press(XKB_KEY_c, "c"));
+    REQUIRE(f.press(XKB_KEY_c, "c"));
+    REQUIRE_FALSE(offered.empty());
+    CHECK(offered.front().second == (f.root / "alpha.txt").string());
+}
+
 TEST_CASE("key controls: Yazi link bindings create the requested link type") {
     Fixture f;
     core::Config config;
