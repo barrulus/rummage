@@ -217,7 +217,13 @@ public:
 
     // Visual ranges always start from this snapshot, so reversing direction restores it.
     bool begin_visual(bool deselect = false);
-    void end_visual();
+    // Finishing explicitly holds the result during later keyboard navigation. Other
+    // selection changes and context invalidation release that hold.
+    void end_visual(bool retain_selection = false);
+
+    [[nodiscard]] SelectMode navigation_selection(SelectMode mode) const noexcept {
+        return retain_visual_selection_ && mode == SelectMode::replace ? SelectMode::keep : mode;
+    }
 
     [[nodiscard]] bool visual_active() const noexcept { return !visual_anchor_.empty(); }
 
@@ -365,6 +371,7 @@ private:
     std::string visual_anchor_;
     std::unordered_set<std::string> visual_baseline_;
     bool visual_deselect_{false};
+    bool retain_visual_selection_{false};
     std::string find_query_;
     std::string anchor_;                               // where a Shift range starts
     mutable std::optional<SelectionSummary> summary_;  // computed on demand

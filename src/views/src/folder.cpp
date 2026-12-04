@@ -506,6 +506,8 @@ void Folder::set_cursor(std::optional<std::size_t> index, SelectMode mode) {
     } else if (mode == SelectMode::toggle) {
         end_visual();
     }
+    if (mode != SelectMode::keep)
+        retain_visual_selection_ = false;
     switch (mode) {
         case SelectMode::replace:
             selected_ = {name};
@@ -613,6 +615,7 @@ void Folder::expect_names(const std::vector<std::string>& names) {
 }
 
 void Folder::select_name(std::string name) {
+    end_visual();
     if (!shows_hidden() &&
         hidden_name(is_search() ? std::filesystem::path{name}.filename().string() : name)) {
         model_.set_filter(false, name);  // asked for by name: shown all the same
@@ -639,6 +642,7 @@ void Folder::select_name(std::string name) {
 bool Folder::begin_visual(bool deselect) {
     if (entries().empty())
         return false;
+    retain_visual_selection_ = false;
     if (!cursor_index_)
         set_cursor(0, SelectMode::keep);
     visual_anchor_ = cursor_name_;
@@ -648,7 +652,8 @@ bool Folder::begin_visual(bool deselect) {
     return true;
 }
 
-void Folder::end_visual() {
+void Folder::end_visual(bool retain_selection) {
+    retain_visual_selection_ = retain_selection && visual_active();
     if (!visual_active())
         return;
     visual_anchor_.clear();
@@ -695,7 +700,7 @@ bool Folder::find_next(bool backwards, bool include_current) {
             }
         }
     }
-    set_cursor(target);
+    set_cursor(target, navigation_selection(SelectMode::replace));
     return true;
 }
 
@@ -832,9 +837,10 @@ void Folder::set_show_hidden(bool show, bool keep_cursor) {
 
 void Folder::collapse_selection() {
     if (visual_active()) {
-        end_visual();
+        end_visual(true);
         return;
     }
+    end_visual();
     selected_.clear();
     if (cursor_index_) {
         selected_.insert(cursor_name_);

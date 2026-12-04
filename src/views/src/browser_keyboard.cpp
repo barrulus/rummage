@@ -269,7 +269,7 @@ bool Browser::binding_key(const ui::KeyEvent& event, Clock::time_point now) {
         return true;
     if (event.keysym == XKB_KEY_Escape && event.modifiers == ui::Modifiers{}) {
         if (const auto folder = current_folder(); folder && folder->visual_active()) {
-            folder->end_visual();
+            folder->end_visual(true);
             redraw_();
             return true;
         }
@@ -422,7 +422,7 @@ void Browser::execute_command(const core::CommandInvocation& invocation, Clock::
         return;
     }
     const auto* descriptor = command_descriptor(invocation.command);
-    if (const auto request = navigation_request(invocation)) {
+    if (auto request = navigation_request(invocation)) {
         if (pane().insights.is_open()) {
             // Insights owns its result rows and native controls; never move the
             // covered file view when a browsing motion reaches this page.
@@ -458,6 +458,8 @@ void Browser::execute_command(const core::CommandInvocation& invocation, Clock::
                 pane().insights.key(mapped);
             return;
         }
+        if (const auto folder = current_folder())
+            request->selection = folder->navigation_selection(request->selection);
         pane().columns.set_wrap_navigation(keyboard_config_.wrap);
         pane().grid.set_wrap_navigation(keyboard_config_.wrap);
         pane().details.set_wrap_navigation(keyboard_config_.wrap);
@@ -511,7 +513,7 @@ void Browser::execute_command(const core::CommandInvocation& invocation, Clock::
     } else if (invocation.command == "visual_select" || invocation.command == "visual_deselect") {
         if (const auto folder = current_folder()) {
             if (folder->visual_active())
-                folder->end_visual();
+                folder->end_visual(true);
             else
                 folder->begin_visual(invocation.command == "visual_deselect");
             show_message(
