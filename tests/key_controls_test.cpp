@@ -161,6 +161,7 @@ TEST_CASE("key controls: unsupported Insights commands leave covered file views 
             {"sort", {{"key", std::string{"size"}}}},
             {"visual_select", {}},
             {"visual_deselect", {}},
+            {"toggle_selection_next", {}},
             {"find_name", {{"query", std::string{"beta"}}}},
             {"find_next", {}},
             {"find_previous", {}}};
@@ -587,14 +588,14 @@ TEST_CASE("key controls: finished visual selections survive subsequent cursor mo
         CHECK(f.cursor() == "éClair.txt");
         CHECK(folder->selected_names() == chosen);
 
-        // A second visual range adds to the completed selection.
+        // A second visual range adds to the completed selection; a second Escape clears marks.
         REQUIRE(f.press(XKB_KEY_v, "v"));
         CHECK(folder->selected_count() == 3);
         REQUIRE(f.press(XKB_KEY_Escape));
         REQUIRE(f.press(XKB_KEY_Escape));
-        CHECK(folder->selected_names() == std::vector<std::string>{"éClair.txt"});
+        CHECK(folder->selected_count() == 0);
         REQUIRE(f.press(XKB_KEY_k, "k"));
-        CHECK(folder->selected_names() == std::vector<std::string>{"beta.txt"});
+        CHECK(folder->selected_count() == 0);
 
         // A plain mouse selection restores ordinary desktop selection semantics.
         REQUIRE(f.press(XKB_KEY_v, "v"));
@@ -605,6 +606,78 @@ TEST_CASE("key controls: finished visual selections survive subsequent cursor mo
         REQUIRE(f.press(XKB_KEY_j, "j"));
         CHECK(folder->selected_names() == std::vector<std::string>{"éClair.txt"});
     }
+}
+
+TEST_CASE("key controls: Yazi Space marks individual entries and preserves earlier marks") {
+    for (const auto mode : {Browser::Mode::columns, Browser::Mode::grid, Browser::Mode::details}) {
+        CAPTURE(static_cast<int>(mode));
+        Fixture f{{"child-b", "child-c"}};
+        core::Config config;
+        config.keyboard.preset = "yazi";
+        config.keyboard.wrap = true;
+        add_binding(config, "find-marked", {"F12"}, {"find_name", {{"query", std::string{"éCl"}}}});
+        f.configure(config);
+        f.browser.set_mode(mode);
+        REQUIRE(f.settle());
+        const auto folder = f.folder();
+        folder->select_name("child");
+        REQUIRE(f.settle());
+        REQUIRE(f.press(XKB_KEY_space, " "));
+        CHECK_FALSE(f.browser.quick_look().is_open());
+        CHECK_FALSE(folder->visual_active());
+        CHECK(f.folder() == folder);
+        CHECK(f.cursor() == "child-b");
+        CHECK(folder->selected_names() == std::vector<std::string>{"child"});
+        REQUIRE(f.press(XKB_KEY_j, "j"));
+        CHECK(f.cursor() == "child-c");
+        REQUIRE(f.press(XKB_KEY_space, " "));
+        CHECK(f.cursor() == "alpha.txt");
+        CHECK(folder->selected_names() == std::vector<std::string>{"child", "child-c"});
+        REQUIRE(f.press(XKB_KEY_space, " "));
+        CHECK(f.cursor() == "beta.txt");
+        CHECK(folder->selected_names() ==
+              std::vector<std::string>{"child", "child-c", "alpha.txt"});
+        REQUIRE(f.press(XKB_KEY_k, "k"));
+        REQUIRE(f.press(XKB_KEY_space, " "));
+        CHECK(f.cursor() == "beta.txt");
+        CHECK(folder->selected_names() == std::vector<std::string>{"child", "child-c"});
+        REQUIRE(f.press(XKB_KEY_G, "G", {.shift = true}));
+        REQUIRE(f.press(XKB_KEY_space, " "));
+        // Advancing at the last entry clamps even when ordinary movement wraps.
+        CHECK(f.cursor() == "éClair.txt");
+        CHECK(folder->selected_names() ==
+              std::vector<std::string>{"child", "child-c", "éClair.txt"});
+        REQUIRE(f.press(XKB_KEY_space, " "));
+        CHECK(folder->selected_names() == std::vector<std::string>{"child", "child-c"});
+        REQUIRE(f.press(XKB_KEY_F12));
+        CHECK(f.cursor() == "éClair.txt");
+        CHECK(folder->selected_names() == std::vector<std::string>{"child", "child-c"});
+        REQUIRE(f.press(XKB_KEY_v, "v"));
+        CHECK(folder->selected_count() == 3);
+        REQUIRE(f.press(XKB_KEY_Escape));
+        REQUIRE(f.press(XKB_KEY_space, " "));
+        CHECK(folder->selected_names() == std::vector<std::string>{"child", "child-c"});
+        REQUIRE(f.press(XKB_KEY_Escape));
+        CHECK(folder->selected_count() == 0);
+        REQUIRE(f.press(XKB_KEY_k, "k"));
+        CHECK(folder->selected_count() == 0);
+    }
+}
+
+TEST_CASE("key controls: Yazi Space can clear its final mark without reselecting on movement") {
+    Fixture f;
+    core::Config config;
+    config.keyboard.preset = "yazi";
+    f.configure(config);
+    REQUIRE(f.settle());
+    const auto folder = f.folder();
+    folder->select_name("alpha.txt");
+    REQUIRE(f.press(XKB_KEY_space, " "));
+    REQUIRE(f.press(XKB_KEY_k, "k"));
+    REQUIRE(f.press(XKB_KEY_space, " "));
+    CHECK(folder->selected_count() == 0);
+    REQUIRE(f.press(XKB_KEY_j, "j"));
+    CHECK(folder->selected_count() == 0);
 }
 
 TEST_CASE("key controls: finished visual selection also retains single and empty results") {
@@ -626,8 +699,193 @@ TEST_CASE("key controls: finished visual selection also retains single and empty
         CHECK(f.cursor() == "beta.txt");
         CHECK(folder->selected_names() == chosen);
         REQUIRE(f.press(XKB_KEY_Escape));
-        CHECK(folder->selected_names() == std::vector<std::string>{"beta.txt"});
+        CHECK(folder->selected_count() == 0);
         REQUIRE(f.press(XKB_KEY_j, "j"));
-        CHECK(folder->selected_names() == std::vector<std::string>{"éClair.txt"});
+        CHECK(folder->selected_count() == 0);
     }
+}
+
+TEST_CASE("key controls: Yazi select all invert and clearing share persistent marks") {
+    for (const auto mode : {Browser::Mode::columns, Browser::Mode::grid, Browser::Mode::details}) {
+        Fixture f;
+        core::Config config;
+        config.keyboard.preset = "yazi";
+        f.configure(config);
+        f.browser.set_mode(mode);
+        REQUIRE(f.settle());
+        const auto folder = f.folder();
+        folder->select_name("alpha.txt");
+        REQUIRE(f.press(XKB_KEY_a, "", {.ctrl = true}));
+        CHECK(folder->selected_count() == 4);
+        REQUIRE(f.press(XKB_KEY_j, "j"));
+        CHECK(folder->selected_count() == 4);
+        REQUIRE(f.press(XKB_KEY_r, "", {.ctrl = true}));
+        CHECK(folder->selected_count() == 0);
+        REQUIRE(f.press(XKB_KEY_j, "j"));
+        CHECK(folder->selected_count() == 0);
+        REQUIRE(f.press(XKB_KEY_r, "", {.ctrl = true}));
+        CHECK(folder->selected_count() == 4);
+        REQUIRE(f.press(XKB_KEY_Escape));
+        CHECK(folder->selected_count() == 0);
+        REQUIRE(f.press(XKB_KEY_k, "k"));
+        CHECK(folder->selected_count() == 0);
+        REQUIRE(f.press(XKB_KEY_space, " "));
+        CHECK(folder->selected_names() == std::vector<std::string>{"beta.txt"});
+    }
+}
+
+TEST_CASE("key controls: chains execute in order and stop when their input owner changes") {
+    Fixture f;
+    REQUIRE(f.settle());
+    core::Config config;
+    add_binding(
+        config, "ordered", {"F12"},
+        {"chain",
+         {},
+         {{"select_all", {{"persistent", true}}},
+          {"invert_selection", {{"persistent", true}}},
+          {"move", {{"direction", std::string{"next"}}, {"selection", std::string{"keep"}}}},
+          {"toggle_selection", {{"persistent", true}}}}});
+    f.configure(config);
+    f.folder()->select_name("alpha.txt");
+    REQUIRE(f.press(XKB_KEY_F12));
+    CHECK(f.cursor() == "beta.txt");
+    CHECK(f.folder()->selected_names() == std::vector<std::string>{"beta.txt"});
+    config.bindings[0].invocation.steps = {{"rename", {}}, {"select_all", {}}};
+    f.configure(config);
+    REQUIRE(f.press(XKB_KEY_F12));
+    CHECK(f.browser.name_editor().active());
+    CHECK(f.folder()->selected_count() == 1);
+    REQUIRE(f.press(XKB_KEY_Escape));
+    config.bindings[0].invocation.steps = {{"go_to", {{"path", (f.root / "child").string()}}},
+                                           {"new_file", {}}};
+    f.configure(config);
+    REQUIRE(f.press(XKB_KEY_F12));
+    REQUIRE(f.settle());
+    CHECK(f.folder()->path() == f.root / "child");
+    CHECK_FALSE(f.browser.name_editor().active());
+}
+
+TEST_CASE("key controls: Yazi history sorting and tab sequences execute their advertised actions") {
+    Fixture f;
+    core::Config config;
+    config.keyboard.preset = "yazi";
+    f.configure(config);
+    REQUIRE(f.settle());
+    f.folder()->select_name("child");
+    REQUIRE(f.press(XKB_KEY_l, "l"));
+    REQUIRE(f.settle());
+    REQUIRE(f.press(XKB_KEY_H, "H", {.shift = true}));
+    REQUIRE(f.settle());
+    CHECK(f.folder()->path() == f.root);
+    REQUIRE(f.press(XKB_KEY_L, "L", {.shift = true}));
+    REQUIRE(f.settle());
+    CHECK(f.folder()->path() == f.root / "child");
+    REQUIRE(f.press(XKB_KEY_h, "h"));
+    REQUIRE(f.settle());
+    REQUIRE(f.press(XKB_KEY_comma, ","));
+    REQUIRE(f.press(XKB_KEY_S, "S", {.shift = true}));
+    CHECK(f.folder()->order().key == fs::SortKey::size);
+    CHECK(f.folder()->order().descending);
+    REQUIRE(f.press(XKB_KEY_t, "t"));
+    CHECK(f.browser.tab_count() == 1);
+    REQUIRE(f.press(XKB_KEY_t, "t"));
+    REQUIRE(f.settle());
+    CHECK(f.browser.tab_count() == 2);
+    REQUIRE(f.press(XKB_KEY_1, "1"));
+    CHECK(f.browser.active_tab() == 0);
+    REQUIRE(f.press(XKB_KEY_c, "", {.ctrl = true}));
+    CHECK(f.browser.tab_count() == 1);
+}
+
+TEST_CASE("key controls: Yazi copy-value sequences and yank cancellation use the clipboard") {
+    Fixture f;
+    core::Config config;
+    config.keyboard.preset = "yazi";
+    f.configure(config);
+    REQUIRE(f.settle());
+    std::vector<views::SystemClipboard::Format> offered;
+    bool cleared = false;
+    f.browser.set_system_clipboard({.offer = [&](auto formats) { offered = std::move(formats); },
+                                    .clear = [&] { cleared = true; },
+                                    .owned = [] { return true; },
+                                    .generation = {},
+                                    .types = {},
+                                    .read = {}});
+    f.folder()->select_name("alpha.txt");
+    REQUIRE(f.press(XKB_KEY_c, "c"));
+    REQUIRE(f.press(XKB_KEY_f, "f"));
+    REQUIRE_FALSE(offered.empty());
+    CHECK(offered.front().second == "alpha.txt");
+    REQUIRE(f.press(XKB_KEY_c, "c"));
+    REQUIRE(f.press(XKB_KEY_n, "n"));
+    CHECK(offered.front().second == "alpha");
+    REQUIRE(f.press(XKB_KEY_c, "c"));
+    REQUIRE(f.press(XKB_KEY_c, "c"));
+    CHECK(offered.front().second == (f.root / "alpha.txt").string());
+    REQUIRE(f.press(XKB_KEY_y, "y"));
+    REQUIRE(f.press(XKB_KEY_Y, "Y", {.shift = true}));
+    CHECK(cleared);
+}
+
+TEST_CASE("key controls: Yazi copy path uses the unmarked collection cursor's original path") {
+    Fixture f;
+    core::Config config;
+    config.keyboard.preset = "yazi";
+    f.configure(config);
+    REQUIRE(f.settle());
+    f.browser.set_mode(Browser::Mode::grid);
+    auto folder =
+        std::make_shared<views::Folder>(f.loop, f.pool, f.watcher, fs::MimeDatabase::load(), [] {});
+    folder->replace_collection({fs::Entry{.name = "alpha.txt",
+                                          .kind = fs::EntryKind::file,
+                                          .identity = "result:1",
+                                          .location = f.root / "alpha.txt"}},
+                               "Results", 1);
+    f.browser.grid().show(folder);
+    folder->set_cursor(0, views::SelectMode::replace);
+    folder->clear_marks();
+    REQUIRE(folder->selected_names().empty());
+    std::vector<views::SystemClipboard::Format> offered;
+    views::SystemClipboard clipboard{};
+    clipboard.offer = [&](auto formats) { offered = std::move(formats); };
+    f.browser.set_system_clipboard(std::move(clipboard));
+    REQUIRE(f.press(XKB_KEY_c, "c"));
+    REQUIRE(f.press(XKB_KEY_c, "c"));
+    REQUIRE_FALSE(offered.empty());
+    CHECK(offered.front().second == (f.root / "alpha.txt").string());
+}
+
+TEST_CASE("key controls: Yazi link bindings create the requested link type") {
+    Fixture f;
+    core::Config config;
+    config.keyboard.preset = "yazi";
+    f.configure(config);
+    REQUIRE(f.settle());
+    f.folder()->select_name("alpha.txt");
+    REQUIRE(f.press(XKB_KEY_y, "y"));
+    f.browser.open(f.root / "child");
+    REQUIRE(f.settle());
+    std::string kind;
+    SUBCASE("absolute") {
+        kind = "absolute";
+        REQUIRE(f.press(XKB_KEY_minus, "-"));
+    }
+    SUBCASE("relative") {
+        kind = "relative";
+        REQUIRE(f.press(XKB_KEY_underscore, "_", {.shift = true}));
+    }
+    SUBCASE("hard") {
+        kind = "hard";
+        REQUIRE(f.press(XKB_KEY_minus, "", {.ctrl = true}));
+    }
+    REQUIRE(f.settle());
+    const auto link = f.root / "child" / "alpha.txt";
+    REQUIRE(std::filesystem::exists(link));
+    CHECK(std::filesystem::equivalent(link, f.root / "alpha.txt"));
+    CHECK(std::filesystem::is_symlink(link) == (kind != "hard"));
+    if (kind == "relative")
+        CHECK(std::filesystem::read_symlink(link) == "../alpha.txt");
+    if (kind == "absolute")
+        CHECK(std::filesystem::read_symlink(link) == f.root / "alpha.txt");
 }

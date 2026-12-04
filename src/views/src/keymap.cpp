@@ -6,6 +6,7 @@
 #include <format>
 #include <set>
 #include <string_view>
+#include <tuple>
 #include <unordered_set>
 #include <utility>
 #include <xkbcommon/xkbcommon-keysyms.h>
@@ -72,6 +73,16 @@ bool known_context(std::string_view context) {
 bool command_in_context(const core::BindingSpec& binding) {
     const auto& context = binding.context;
     const auto& command = binding.invocation.command;
+    if (command == "chain") {
+        if (context != "files" && context != "columns" && context != "grid" &&
+            context != "details" && context != "picker")
+            return false;
+        return std::ranges::all_of(binding.invocation.steps, [&](const auto& step) {
+            auto child = binding;
+            child.invocation = step;
+            return command_in_context(child);
+        });
+    }
     if (context == "window")
         return command == "quit";
     if (context == "input" || context == "menu")
@@ -369,6 +380,29 @@ std::vector<CompiledBinding> adapt_legacy(const LegacyShortcuts& legacy,
     return result;
 }
 
+std::string invocation_description(const core::CommandInvocation& invocation) {
+    const auto kind = argument(invocation, "kind");
+    if (invocation.command == "copy_value") {
+        const auto label = kind == "url"             ? i18n::mark("Copy file URLs")
+                           : kind == "directory_url" ? i18n::mark("Copy directory URL")
+                           : kind == "directory"     ? i18n::mark("Copy the folder's path")
+                           : kind == "name"          ? i18n::mark("Copy name")
+                           : kind == "stem"          ? i18n::mark("Copy filename without extension")
+                                                     : i18n::mark("Copy Location");
+        return std::string{i18n::tr(label)};
+    }
+    if (invocation.command == "paste_link")
+        return std::string{i18n::tr(kind == "relative" ? i18n::mark("Paste Relative Links")
+                                    : kind == "hard"   ? i18n::mark("Paste Hard Links")
+                                                       : i18n::mark("Paste Absolute Links"))};
+    if (invocation.command == "create_link")
+        return std::string{i18n::tr(kind == "relative" ? i18n::mark("Create Relative Link")
+                                    : kind == "hard"   ? i18n::mark("Create Hard Link")
+                                                       : i18n::mark("Create Absolute Link"))};
+    const auto* descriptor = command_descriptor(invocation.command);
+    return descriptor ? std::string{i18n::tr(descriptor->label)} : invocation.command;
+}
+
 void add_yazi(std::vector<CompiledBinding>& bindings, const core::Config& config) {
     const auto add = [&](std::string id, std::vector<std::string> keys,
                          core::CommandInvocation invocation, std::string_view legacy_name = {}) {
@@ -411,6 +445,9 @@ void add_yazi(std::vector<CompiledBinding>& bindings, const core::Config& config
             binding.spec.description = i18n::trf("Sort by {}", i18n::tr("Modified"));
         else if (id == "sort_type")
             binding.spec.description = i18n::trf("Sort by {}", i18n::tr("Type"));
+        if (binding.spec.invocation.command == "copy_value" ||
+            binding.spec.invocation.command == "paste_link")
+            binding.spec.description = invocation_description(binding.spec.invocation);
         for (const auto& key : binding.spec.keys) {
             if (const auto stroke = parse_key_stroke(key))
                 binding.sequence.push_back(*stroke);
@@ -430,53 +467,101 @@ void add_yazi(std::vector<CompiledBinding>& bindings, const core::Config& config
     const auto plain = [&](const char* key, const char* command) {
         add(command, {key}, {.command = command, .args = {}});
     };
-    add("move_down", {"j"}, {.command = "move", .args = {{"direction", std::string{"down"}}}},
-        "move_down");
-    add("move_up", {"k"}, {.command = "move", .args = {{"direction", std::string{"up"}}}},
-        "move_up");
+    add("move_down", {"j"}, {"move", {{"direction", std::string{"next"}}}}, "move_down");
+    add("move_up", {"k"}, {"move", {{"direction", std::string{"previous"}}}}, "move_up");
+    add("up_arrow", {"Up"}, {"move", {{"direction", std::string{"previous"}}}});
+    add("down_arrow", {"Down"}, {"move", {{"direction", std::string{"next"}}}});
     plain("h", "parent_folder");
-    plain("l", "enter_directory");
+    add("enter_directory", {"l"}, {"enter_directory", {{"hovered", true}}});
+    add("parent_arrow", {"Left"}, {"parent_folder", {}});
+    add("enter_arrow", {"Right"}, {"enter_directory", {{"hovered", true}}});
+    plain("Shift+h", "back");
+    plain("Shift+l", "forward");
+    plain("q", "quit");
+    add("quit_without_cwd", {"Shift+q"}, {"quit", {}});
+    plain("Ctrl+c", "close_tab_or_quit");
+    plain("Escape", "clear_selection");
+    add("escape_alias", {"Ctrl+bracketleft"}, {"clear_selection", {}});
     plain("o", "open_selected");
+    plain("Shift+o", "open_with");
+    add("open_with_enter", {"Shift+Return"}, {"open_with", {}});
+    plain("Tab", "quick_look");
     plain("y", "copy");
     plain("x", "cut");
     plain("p", "paste");
+    plain("Shift+y", "clear_yank");
+    add("clear_cut", {"Shift+x"}, {"clear_yank", {}});
+    add("link_absolute", {"minus"}, {"paste_link", {{"kind", std::string{"absolute"}}}});
+    add("link_relative", {"Shift+underscore"}, {"paste_link", {{"kind", std::string{"relative"}}}});
+    add("link_hard", {"Ctrl+minus"}, {"paste_link", {{"kind", std::string{"hard"}}}});
     plain("r", "rename");
     plain("d", "trash");
     plain("Shift+d", "erase");
     plain("a", "new_file");
     plain("Shift+a", "new_folder");
     plain("u", "undo");
-    plain("Ctrl+r", "redo");
     plain("/", "find_name");
+    add("find_backwards", {"Shift+question"}, {"find_name", {{"backwards", true}}});
     plain("n", "find_next");
     plain("Shift+n", "find_previous");
     plain("f", "filter_names");
+    plain("s", "find_files");
+    plain("Shift+s", "find_content");
+    plain("Ctrl+s", "cancel_search");
+    plain("z", "fzf_navigate");
+    plain("Shift+z", "zoxide_jump");
+    plain("semicolon", "shell_command");
+    plain("period", "toggle_hidden");
+    plain("Shift+j", "scroll_preview_down");
+    plain("Shift+k", "scroll_preview_up");
     plain("v", "visual_select");
     plain("Shift+v", "visual_deselect");
-    plain("t", "new_tab");
+    add("toggle_selection_next", {"Space"},
+        {.command = "chain",
+         .args = {},
+         .steps = {
+             {"toggle_selection", {{"persistent", true}}},
+             {"move", {{"direction", std::string{"next"}}, {"selection", std::string{"keep"}}}}}});
+    add("select_all", {"Ctrl+a"}, {"select_all", {{"persistent", true}}});
+    add("invert_selection", {"Ctrl+r"}, {"invert_selection", {{"persistent", true}}});
+    add("new_tab", {"t", "t"}, {"new_tab", {}});
+    for (std::int64_t i = 1; i <= 9; ++i)
+        add("tab_" + std::to_string(i), {std::to_string(i)}, {"select_tab", {{"index", i}}});
     plain("[", "previous_tab");
     plain("]", "next_tab");
-    add("first_entry", {"g", "g"}, {.command = "move", .args = {{"target", std::string{"first"}}}},
-        "first_entry");
-    add("last_entry", {"Shift+g"}, {.command = "move", .args = {{"target", std::string{"last"}}}},
-        "last_entry");
-    add("half_page_down", {"Ctrl+d"},
-        {.command = "move",
-         .args = {{"direction", std::string{"down"}}, {"amount", std::string{"half_page"}}}});
-    add("half_page_up", {"Ctrl+u"},
-        {.command = "move",
-         .args = {{"direction", std::string{"up"}}, {"amount", std::string{"half_page"}}}});
-    for (const auto& [key, target] : {std::pair{"Shift+h", "viewport_top"},
-                                      {"Shift+m", "viewport_middle"},
-                                      {"Shift+l", "viewport_bottom"}})
-        add(target, {key}, {.command = "move", .args = {{"target", std::string{target}}}});
-    add("home", {"g", "h"}, {.command = "go_to", .args = {{"path", std::string{"~"}}}});
-    add("downloads", {"g", "d"},
-        {.command = "go_to", .args = {{"path", std::string{"~/Downloads"}}}});
+    add("first_entry", {"g", "g"}, {"move", {{"target", std::string{"first"}}}}, "first_entry");
+    add("last_entry", {"Shift+g"}, {"move", {{"target", std::string{"last"}}}}, "last_entry");
+    for (const auto& [id, key, direction, amount] :
+         {std::tuple{"half_page_down", "Ctrl+d", "down", "half_page"},
+          std::tuple{"half_page_up", "Ctrl+u", "up", "half_page"},
+          std::tuple{"page_down", "Ctrl+f", "down", "page"},
+          std::tuple{"page_up", "Ctrl+b", "up", "page"},
+          std::tuple{"half_page_down_alt", "Shift+Page_Down", "down", "half_page"},
+          std::tuple{"half_page_up_alt", "Shift+Page_Up", "up", "half_page"}})
+        add(id, {key},
+            {"move", {{"direction", std::string{direction}}, {"amount", std::string{amount}}}});
+    add("viewport_middle", {"Shift+m"}, {"move", {{"target", std::string{"viewport_middle"}}}});
+    add("home", {"g", "h"}, {"go_to", {{"path", std::string{"~"}}}});
+    add("config", {"g", "c"}, {"go_to", {{"path", std::string{"~/.config"}}}});
+    add("downloads", {"g", "d"}, {"go_to", {{"path", std::string{"~/Downloads"}}}});
+    add("location", {"g", "Space"}, {"go_to", {}});
+    add("trash_location", {"g", "t"}, {"open_trash", {}});
+    add("follow_link", {"g", "f"}, {"reveal_link_target", {}});
+    for (const auto& [key, kind] : {std::pair{"c", "path"},
+                                    {"Shift+c", "url"},
+                                    {"d", "directory"},
+                                    {"Shift+d", "directory_url"},
+                                    {"f", "name"},
+                                    {"n", "stem"}})
+        add("copy_" + std::string{kind}, {"c", key}, {"copy_value", {{"kind", std::string{kind}}}});
     for (const auto& [key, sort] :
-         {std::pair{"n", "name"}, {"s", "size"}, {"m", "modified"}, {"t", "type"}})
-        add(std::string{"sort_"} + sort, {"s", key},
-            {.command = "sort", .args = {{"key", std::string{sort}}}});
+         {std::pair{"n", "name"}, {"s", "size"}, {"m", "modified"}, {"b", "created"}}) {
+        add("sort_" + std::string{sort}, {"comma", key},
+            {"sort", {{"key", std::string{sort}}, {"descending", false}}});
+        add("sort_" + std::string{sort} + "_reverse", {"comma", "Shift+" + std::string{key}},
+            {"sort", {{"key", std::string{sort}}, {"descending", true}}});
+    }
+    add("help", {"Shift+asciitilde"}, {"show_shortcuts", {}});
 }
 
 void add_vim_compatibility(std::vector<CompiledBinding>& bindings, const core::Config& config) {
@@ -754,13 +839,21 @@ KeymapCompilation compile_keymap(const core::Config& config) {
                  spec.context + "'");
             continue;
         }
-        if (spec.invocation.command == "action" &&
-            std::ranges::none_of(actions, [&](const auto& action) {
-                return action.id == argument(spec.invocation, "id");
-            })) {
-            fail("unknown action '" + argument(spec.invocation, "id") + "'");
+        bool missing_action = false;
+        const auto check_action = [&](const core::CommandInvocation& invocation) {
+            if (invocation.command == "action" &&
+                std::ranges::none_of(actions, [&](const auto& action) {
+                    return action.id == argument(invocation, "id");
+                })) {
+                fail("unknown action '" + argument(invocation, "id") + "'");
+                missing_action = true;
+            }
+        };
+        check_action(spec.invocation);
+        for (const auto& step : spec.invocation.steps)
+            check_action(step);
+        if (missing_action)
             continue;
-        }
         CompiledBinding binding;
         binding.spec = spec;
         binding.source = BindingSource::custom;
@@ -769,7 +862,15 @@ KeymapCompilation compile_keymap(const core::Config& config) {
             binding.repeatable = descriptor->repeat;
             binding.legacy_command = descriptor->legacy_command;
             if (binding.spec.description.empty())
-                binding.spec.description = descriptor->label;
+                binding.spec.description = invocation_description(spec.invocation);
+        }
+        if (spec.invocation.command == "chain" && spec.description.empty()) {
+            binding.spec.description.clear();
+            for (const auto& step : spec.invocation.steps) {
+                if (!binding.spec.description.empty())
+                    binding.spec.description += " → ";
+                binding.spec.description += invocation_description(step);
+            }
         }
         for (const auto& chord : spec.keys) {
             if (const auto stroke = parse_key_stroke(chord))

@@ -52,6 +52,24 @@ std::string arguments_text(const core::CommandInvocation& invocation) {
     return result + "}";
 }
 
+std::string commands_text(const core::CommandInvocation& invocation) {
+    std::string result{"["};
+    for (const auto& step : invocation.steps) {
+        if (result.size() > 1)
+            result += ", ";
+        result += "{ command = " + core::quote_config_string(step.command) +
+                  ", args = " + arguments_text(step) + " }";
+    }
+    return result + "]";
+}
+
+std::string invocation_text(const core::CommandInvocation& invocation) {
+    if (invocation.command == "chain")
+        return "\ncommands = " + commands_text(invocation);
+    return "\ncommand = " + core::quote_config_string(invocation.command) +
+           "\nargs = " + arguments_text(invocation);
+}
+
 std::string binding_target(const core::CommandInvocation& invocation) {
     const auto argument = [&](std::string_view name) -> std::string {
         const auto found = invocation.args.find(std::string{name});
@@ -292,9 +310,7 @@ bool SettingsEditors::assign_binding(core::BindingSpec binding) {
             append += "disabled = true\n";
         else
             append += "context = " + core::quote_config_string(binding.context) +
-                      "\nkeys = " + array_text(binding.keys) +
-                      "\ncommand = " + core::quote_config_string(binding.invocation.command) +
-                      "\nargs = " + arguments_text(binding.invocation) +
+                      "\nkeys = " + array_text(binding.keys) + invocation_text(binding.invocation) +
                       "\ndescription = " + core::quote_config_string(binding.description) + "\n";
     } else {
         const auto index = std::distance(candidate.bindings.begin(), found);
@@ -308,11 +324,19 @@ bool SettingsEditors::assign_binding(core::BindingSpec binding) {
                 edits.push_back({table, "context", core::quote_config_string(binding.context)});
             if (binding.keys != previous.keys)
                 edits.push_back({table, "keys", array_text(binding.keys)});
-            if (binding.invocation.command != previous.invocation.command)
-                edits.push_back(
-                    {table, "command", core::quote_config_string(binding.invocation.command)});
-            if (binding.invocation.args != previous.invocation.args)
-                edits.push_back({table, "args", arguments_text(binding.invocation)});
+            if (binding.invocation != previous.invocation) {
+                if (binding.invocation.command == "chain") {
+                    edits.push_back({table, "command", "", true});
+                    edits.push_back({table, "args", "", true});
+                    edits.push_back({table, "commands", commands_text(binding.invocation)});
+                } else {
+                    if (previous.invocation.command == "chain")
+                        edits.push_back({table, "commands", "", true});
+                    edits.push_back(
+                        {table, "command", core::quote_config_string(binding.invocation.command)});
+                    edits.push_back({table, "args", arguments_text(binding.invocation)});
+                }
+            }
             if (binding.description != previous.description)
                 edits.push_back(
                     {table, "description", core::quote_config_string(binding.description)});

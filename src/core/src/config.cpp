@@ -394,6 +394,57 @@ bool read_bindings(const toml::node& node, Reader& reader, std::vector<BindingSp
                     binding.invocation.command = *text;
                 if (name == "description")
                     binding.description = *text;
+            } else if (name == "commands") {
+                const auto* steps = field.as_array();
+                if (!steps || steps->empty() || steps->size() > kMaximumCommandSteps) {
+                    fail(field, "commands must contain from 1 to 16 command tables");
+                    continue;
+                }
+                if (table->contains("command") || table->contains("args"))
+                    fail(field, "commands cannot be combined with command or args");
+                binding.invocation.command = "chain";
+                for (const auto& item : *steps) {
+                    const auto* step = item.as_table();
+                    if (!step) {
+                        fail(item, "each command must be a table");
+                        continue;
+                    }
+                    CommandInvocation invocation;
+                    for (const auto& [step_key, step_value] : *step) {
+                        if (step_key.str() == "command") {
+                            const auto command = step_value.value<std::string>();
+                            if (!command || command->empty() || command->size() > 4096)
+                                fail(step_value,
+                                     "command must be a nonempty string of at most 4096 bytes");
+                            else
+                                invocation.command = *command;
+                        } else if (step_key.str() == "args") {
+                            const auto* args = step_value.as_table();
+                            if (!args || args->size() > 16) {
+                                fail(step_value, "args must be a table with at most 16 arguments");
+                                continue;
+                            }
+                            for (const auto& [arg, arg_value] : *args) {
+                                if (const auto* text = arg_value.as_string();
+                                    text && text->get().size() <= 4096)
+                                    invocation.args.emplace(arg.str(), text->get());
+                                else if (const auto* number = arg_value.as_integer())
+                                    invocation.args.emplace(arg.str(), number->get());
+                                else if (const auto* flag = arg_value.as_boolean())
+                                    invocation.args.emplace(arg.str(), flag->get());
+                                else
+                                    fail(arg_value,
+                                         "command arguments must be bounded strings, integers or "
+                                         "booleans");
+                            }
+                        } else
+                            fail(step_value,
+                                 "unknown command field '" + std::string{step_key.str()} + "'");
+                    }
+                    if (invocation.command.empty() || invocation.command == "chain")
+                        fail(item, "commands require a command name and cannot nest chains");
+                    binding.invocation.steps.push_back(std::move(invocation));
+                }
             } else if (name == "disabled") {
                 if (const auto flag = field.value<bool>())
                     binding.disabled = *flag;

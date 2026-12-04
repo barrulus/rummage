@@ -627,7 +627,11 @@ bool GridView::navigate(const NavigationRequest& request) {
     if (folder.entries().empty())
         return true;
     const auto columns = std::max<std::size_t>(1, columns_);
-    if (request.target == Target::first)
+    if (request.target == Target::relative &&
+        (request.direction == NavigationRequest::Direction::next ||
+         request.direction == NavigationRequest::Direction::previous)) {
+        (folder).move_cursor(navigation_distance(request, 0, 1), request.selection, false);
+    } else if (request.target == Target::first)
         folder.set_cursor(0, request.selection);
     else if (request.target == Target::last)
         folder.set_cursor(folder.entries().size() - 1, request.selection);

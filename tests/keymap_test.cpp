@@ -219,6 +219,35 @@ TEST_CASE(
                               [&](const auto& entry) { return entry.spec.id == disabled.id; }));
 }
 
+TEST_CASE("keymap: Space selects in Yazi file views and retains preview and input ownership") {
+    for (const auto preset : {"desktop", "yazi"}) {
+        core::Config config;
+        config.keyboard.preset = preset;
+        const auto compiled = views::compile_keymap(config);
+        REQUIRE(compiled.errors.empty());
+        for (const auto view :
+             {views::scope::kColumns, views::scope::kGrid, views::scope::kDetails}) {
+            views::InputResolver resolver;
+            const auto match =
+                resolver.resolve(compiled.keymap, key(XKB_KEY_space), {.view = view});
+            REQUIRE(match.invocation);
+            CHECK(match.invocation->command ==
+                  (std::string_view{preset} == "yazi" ? "chain" : "quick_look"));
+            CHECK(resolver.resolve(compiled.keymap, key(XKB_KEY_space, {}, true), {.view = view})
+                      .kind == views::ResolveKind::consumed);
+        }
+        views::InputResolver resolver;
+        const auto preview = resolver.resolve(compiled.keymap, key(XKB_KEY_space),
+                                              {.component = views::InputComponent::preview});
+        REQUIRE(preview.invocation);
+        CHECK(preview.invocation->command != "toggle_selection_next");
+        CHECK(resolver
+                  .resolve(compiled.keymap, key(XKB_KEY_space),
+                           {.component = views::InputComponent::input})
+                  .kind == views::ResolveKind::unmatched);
+    }
+}
+
 TEST_CASE("keymap: yazi preset has folder branches sorting and explicit directory navigation") {
     core::Config config;
     config.keyboard.preset = "yazi";
@@ -237,14 +266,15 @@ TEST_CASE("keymap: yazi preset has folder branches sorting and explicit director
     const auto first = resolve(resolver, compiled.keymap, XKB_KEY_g);
     REQUIRE(first.invocation);
     CHECK(std::get<std::string>(first.invocation->args.at("target")) == "first");
-    CHECK(resolve(resolver, compiled.keymap, XKB_KEY_s).kind == views::ResolveKind::pending);
+    CHECK(resolve(resolver, compiled.keymap, XKB_KEY_comma).kind == views::ResolveKind::pending);
     const auto sort = resolve(resolver, compiled.keymap, XKB_KEY_m);
     REQUIRE(sort.invocation);
     CHECK(std::get<std::string>(sort.invocation->args.at("key")) == "modified");
     const auto enter = resolve(resolver, compiled.keymap, XKB_KEY_l);
     REQUIRE(enter.invocation);
     CHECK(enter.invocation->command == "enter_directory");
-    CHECK(resolve(resolver, compiled.keymap, XKB_KEY_Right).invocation->command == "move");
+    CHECK(resolve(resolver, compiled.keymap, XKB_KEY_Right).invocation->command ==
+          "enter_directory");
 }
 
 TEST_CASE(
@@ -427,3 +457,83 @@ TEST_CASE("keymap: sidebar refuses operations targeting the hidden file-list sel
 }
 
 }  // namespace
+
+TEST_CASE("keymap: every chain step is validated before publication") {
+    core::Config config;
+    config.bindings = {bind("chain", {"F12"}, "chain")};
+    auto& command = config.bindings.front().invocation;
+    command.steps = {
+        {"toggle_selection", {{"persistent", true}}},
+        {"move", {{"direction", std::string{"next"}}, {"selection", std::string{"keep"}}}}};
+    REQUIRE(views::configure_keymap(config).empty());
+    const auto good = views::active_keymap();
+    SUBCASE("unknown second command") { command.steps[1].command = "nonexistent"; }
+    SUBCASE("invalid later arguments") { command.steps[1].args["count"] = std::string{"bad"}; }
+    SUBCASE("unknown later action") {
+        command.steps[1] = {"action", {{"id", std::string{"missing"}}}};
+    }
+    SUBCASE("nested chain") { command.steps[1] = {"chain", {}, {{"copy", {}}}}; }
+    SUBCASE("wrong owner") { config.bindings[0].context = "input"; }
+    SUBCASE("empty chain") { command.steps.clear(); }
+    SUBCASE("too many commands") { command.steps.resize(17, {"copy", {}}); }
+    CHECK_FALSE(views::configure_keymap(config).empty());
+    CHECK(views::active_keymap() == good);
+    REQUIRE(views::configure_keymap({}).empty());
+}
+
+TEST_CASE("keymap: supported Yazi bindings resolve to the shared commands") {
+    core::Config config;
+    config.keyboard.preset = "yazi";
+    const auto compiled = views::compile_keymap(config);
+    REQUIRE(compiled.errors.empty());
+    const std::vector<std::pair<std::vector<std::string>, std::string>> examples{
+        {{"Shift+h"}, "back"},
+        {{"Shift+l"}, "forward"},
+        {{"Shift+j"}, "scroll_preview_down"},
+        {{"Shift+k"}, "scroll_preview_up"},
+        {{"period"}, "toggle_hidden"},
+        {{"z"}, "fzf_navigate"},
+        {{"Shift+z"}, "zoxide_jump"},
+        {{"Ctrl+b"}, "move"},
+        {{"Ctrl+f"}, "move"},
+        {{"Ctrl+r"}, "invert_selection"},
+        {{"Ctrl+c"}, "close_tab_or_quit"},
+        {{"Shift+o"}, "open_with"},
+        {{"minus"}, "paste_link"},
+        {{"Shift+underscore"}, "paste_link"},
+        {{"Ctrl+minus"}, "paste_link"},
+        {{"Shift+y"}, "clear_yank"},
+        {{"s"}, "find_files"},
+        {{"Shift+question"}, "find_name"},
+        {{"c", "c"}, "copy_value"},
+        {{"c", "Shift+d"}, "copy_value"},
+        {{"comma", "m"}, "sort"},
+        {{"comma", "Shift+s"}, "sort"},
+        {{"g", "c"}, "go_to"},
+        {{"g", "Space"}, "go_to"},
+        {{"g", "t"}, "open_trash"},
+        {{"g", "f"}, "reveal_link_target"},
+        {{"t", "t"}, "new_tab"},
+        {{"9"}, "select_tab"}};
+    for (const auto& [sequence, expected] : examples) {
+        CAPTURE(sequence);
+        for (const auto view :
+             {views::scope::kColumns, views::scope::kGrid, views::scope::kDetails}) {
+            views::InputResolver resolver;
+            views::ResolveResult result;
+            for (const auto& stroke : sequence) {
+                const auto parsed = views::parse_key_stroke(stroke);
+                REQUIRE(parsed);
+                result = resolver.resolve(compiled.keymap, key(parsed->symbol, parsed->modifiers),
+                                          {.view = view});
+            }
+            REQUIRE(result.invocation);
+            CHECK(result.invocation->command == expected);
+        }
+    }
+    for (const auto& binding : compiled.keymap->bindings)
+        if (binding.spec.invocation.command != "_legacy") {
+            CAPTURE(binding.spec.id);
+            CHECK(views::validate_invocation(binding.spec.invocation).empty());
+        }
+}

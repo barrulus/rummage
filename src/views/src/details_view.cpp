@@ -1094,7 +1094,11 @@ bool DetailsView::navigate(const NavigationRequest& request) {
     using Target = NavigationRequest::Target;
     if (tree_rows_.empty())
         return true;
-    if (request.target == Target::first)
+    if (request.target == Target::relative &&
+        (request.direction == NavigationRequest::Direction::next ||
+         request.direction == NavigationRequest::Direction::previous)) {
+        (*folder_).move_cursor(navigation_distance(request, 0, 1), request.selection, false);
+    } else if (request.target == Target::first)
         focus_row(0, request.selection);
     else if (request.target == Target::last)
         focus_row(tree_rows_.size() - 1, request.selection);
@@ -1157,7 +1161,7 @@ bool DetailsView::find_next(std::string_view query, bool backwards, bool include
             backwards ? (first + count - step % count) % count : (first + step) % count;
         const auto& row = tree_rows_[index];
         if (filename_contains(row.folder->entries()[row.entry].label(), query)) {
-            focus_row(index, SelectMode::replace);
+            focus_row(index, folder_->navigation_selection(SelectMode::replace));
             redraw_();
             return true;
         }

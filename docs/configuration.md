@@ -128,6 +128,8 @@ for the command IDs and a J/K movement example.
 Choose **Settings → General → Keyboard preset**, or set `[keyboard] preset = "yazi"`.
 Desktop remains the default. Reset **Type to jump** to inherit the selected preset's
 behavior; an explicit value remains in effect when switching presets.
+In Yazi file views, Space toggles a file's selection and advances; movement preserves those
+marks. Desktop Space continues to open Quick Look. See [shortcuts](shortcuts.md#yazi-inspired-preset).
 
 Each `[[bindings]]` record describes one ordered sequence. Use separate records for
 alternatives. This example adds a two-key folder jump:
@@ -151,6 +153,11 @@ Use `id = "the-binding-id"` and `disabled = true` to disable it without repeatin
 its keys or command. Removing that override restores inheritance; disabling keeps
 it disabled across reloads and preset changes. Settings shows effective IDs and
 whether each binding comes from the preset, a legacy override or a custom record.
+
+For an ordered action chain, use `commands = [{ command = "...", args = { ... } }, ...]`
+instead of `command` and `args`. There may be 1–16 steps with no nested chains. Each step uses
+the same registered commands and argument validation. See [command chains](shortcuts.md#command-chains)
+for supported contexts, execution boundaries and the Space-selection example.
 
 `keys` contains one to eight chords, and a configuration can contain up to 4096
 structured records. `Shift+g` explicitly includes Shift; a bare uppercase letter such as `G` is

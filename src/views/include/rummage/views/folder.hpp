@@ -221,8 +221,14 @@ public:
     // selection changes and context invalidation release that hold.
     void end_visual(bool retain_selection = false);
 
+    // Enter persistent marking, toggle the cursor's entry and advance one entry.
+    // The ordinary single cursor selection becomes a mark on the first invocation.
+    void toggle_mark();
+    void toggle_selection_next();
+    void clear_marks();
+
     [[nodiscard]] SelectMode navigation_selection(SelectMode mode) const noexcept {
-        return retain_visual_selection_ && mode == SelectMode::replace ? SelectMode::keep : mode;
+        return retain_selection_ && mode == SelectMode::replace ? SelectMode::keep : mode;
     }
 
     [[nodiscard]] bool visual_active() const noexcept { return !visual_anchor_.empty(); }
@@ -237,11 +243,11 @@ public:
     [[nodiscard]] std::vector<std::size_t> find_matches() const;
     bool find_next(bool backwards = false, bool include_current = false);
 
-    void select_all();
+    void select_all(bool persistent = false);
 
     // The entries shown that are not selected become the selection (Ctrl+Shift+I). The cursor
     // stays; with none, or one waiting for its entry, it goes to the first entry selected.
-    void invert_selection();
+    void invert_selection(bool persistent = false);
 
     // The entries shown whose names match a literal substring or wildcard pattern, case aside, as
     // indices in listing order.
@@ -371,7 +377,7 @@ private:
     std::string visual_anchor_;
     std::unordered_set<std::string> visual_baseline_;
     bool visual_deselect_{false};
-    bool retain_visual_selection_{false};
+    bool retain_selection_{false};
     std::string find_query_;
     std::string anchor_;                               // where a Shift range starts
     mutable std::optional<SelectionSummary> summary_;  // computed on demand

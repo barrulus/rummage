@@ -211,6 +211,45 @@ an existing action `id`. `new_file` creates an empty file through the existing n
 Use `Shift+g` for Shift; a bare uppercase `G` is rejected in structured bindings.
 Modified legacy spelling such as `Ctrl+C` remains accepted.
 
+### Command chains
+
+Use `commands` instead of `command` and `args` to run an ordered list. This is the Yazi Space
+binding, and can also be assigned to another key:
+
+```toml
+[[bindings]]
+id = "yazi.toggle_selection_next"
+context = "files"
+keys = ["Space"]
+commands = [
+  { command = "toggle_selection", args = { persistent = true } },
+  { command = "move", args = { direction = "next", selection = "keep" } }
+]
+```
+
+Chains contain 1–16 commands and cannot nest. Every step is validated before the keymap is
+published, including command arguments and custom action IDs. The chain is rejected as a whole
+if it is invalid. At execution, availability is checked before starting and again before each
+step. Execution stops if a step opens another input owner, changes location/pane/tab, or starts
+asynchronous work. Completed steps are not rolled back. Held keys do not repeat a chain.
+
+Chains are supported in `files`, `columns`, `grid`, `details` and `picker` contexts. Text-editor,
+menu, preview, terminal and window owners retain their single-command dispatch. Settings can
+record a new key sequence for a chain, add an alternative, disable it or reset it without losing
+its steps; edit the `commands` array in the config to change the actions themselves.
+
+`move` also accepts `direction = "next"` or `"previous"` for sequential entries, independent of
+Grid geometry, with no wrapping. `toggle_selection`, `select_all` and `invert_selection` accept
+`persistent = true`. `clear_selection` clears persistent marks. `toggle_selection_next` remains
+available as a compatibility command; the preset now expresses Space as the chain above.
+
+Other bindable actions include `open_with`, `create_link` and `paste_link` with
+`kind = "absolute"`, `"relative"` or `"hard"`; `reveal_link_target`; `open_trash`;
+`find_content`; `cancel_search`; `clear_yank`; and `close_tab_or_quit`.
+`copy_value` accepts `kind = "path"`, `"url"`, `"directory"`, `"directory_url"`, `"name"` or
+`"stem"`. `find_name` accepts `backwards = true` for a backward prompt. `enter_directory`
+accepts `hovered = true` to enter the cursor's directory independently of selection marks.
+
 ### Yazi-inspired preset
 
 The preset keeps arrows and the desktop controls unless a Yazi binding replaces a conflicting
@@ -218,37 +257,72 @@ key. Its additional file-list bindings are:
 
 | Keys | Action |
 | --- | --- |
-| J / K | Move down / up |
-| H / L | Parent directory / enter selected directory |
-| O | Open selected item |
+| J / K, Up / Down | Next / previous entry |
+| H / L | Parent directory / enter the hovered directory |
+| Left / Right | Parent directory / enter the hovered directory |
+| Shift+H / Shift+L | History back / forward |
+| Shift+J / Shift+K | Scroll the information-pane preview down / up |
+| O / Enter | Open selected items, or the cursor when nothing is marked |
+| Shift+O / Shift+Enter | Open With chooser |
+| Tab | Quick Look |
 | Y / X / P | Copy / cut / paste |
+| Shift+Y / Shift+X | Cancel the current yank/cut |
+| Minus / Shift+underscore / Ctrl+minus | Paste absolute symbolic / relative symbolic / hard links |
 | R | Rename |
 | D / Shift+D | Trash / permanently delete with the existing confirmation |
 | A / Shift+A | New empty file / new folder |
-| U / Ctrl+R | Undo / redo |
-| / | Find a filename in the current location |
+| U | Undo; Ctrl+Shift+Z remains available for redo |
+| Space | Toggle a persistent selection mark and advance one entry |
+| Ctrl+A / Ctrl+R | Select all / invert persistent marks |
+| V / Shift+V | Begin visual selection / deselection |
+| Escape / Ctrl+bracketleft | Finish a visual range, otherwise clear selection marks |
+| S / Shift+S / Ctrl+S | Filename search / content search / leave search |
+| / / Shift+question | Forward / backward filename-find prompt |
 | N / Shift+N | Next / previous filename match |
 | F | Filter filenames |
-| V / Shift+V | Begin visual selection / deselection |
-| T | New tab |
-| [ / ] | Previous / next tab |
+| Period | Toggle hidden files |
+| Z / Shift+Z | fzf navigation / zoxide jump (requires the corresponding integration) |
+| Semicolon | Run Shell Command prompt |
+| T then T | New tab |
+| 1–9 / [ / ] | Select tab / previous tab / next tab |
+| Ctrl+C | Close the tab, or close the window if it is the last tab |
+| Q / Shift+Q | Close the window |
 | G then G / Shift+G | First / last entry |
-| Ctrl+D / Ctrl+U | Half a visible page down / up |
-| Shift+H / Shift+M / Shift+L | Top / middle / bottom of the viewport |
-| G then H / G then D | Home / Downloads |
-| S then N / S / M / T | Sort by name / size / modified time / type |
+| Ctrl+B / Ctrl+F | Page up / down |
+| Ctrl+U / Ctrl+D; Shift+Page Up / Down | Half-page up / down |
+| Shift+M | Middle of the viewport |
+| G then H / C / D | Home / ~/.config / Downloads |
+| G then Space / T / F | Location prompt / Trash / show symlink target |
+| C then C / Shift+C | Copy selected paths / file URLs |
+| C then D / Shift+D | Copy current directory path / file URL |
+| C then F / N | Copy filenames / filenames without extensions |
+| Comma then N / M / B / S | Sort by name / modified / created / size |
+| Comma then Shift+N / Shift+M / Shift+B / Shift+S | Reverse the corresponding sort |
+| F1 / Shift+asciitilde | Shortcut help |
 
 Letters in this table name the key; Shift is required only where shown. For example,
 G then D is `keys = ["g", "d"]`. Existing preview scrolling with Alt+J/K and
 Alt+Page Up/Down remains available. No numeric repeat prefix is reserved.
 
+Space promotes the ordinary cursor selection to a persistent mark and advances one entry.
+Further presses toggle individual marks. J/K, arrows and filename finding preserve marks,
+including an empty set; Space clamps at the last entry. Ctrl+A and Ctrl+R use the same persistent
+selection. Escape clears marks; a normal mouse selection restores ordinary desktop selection.
+The Desktop preset retains Space for Quick Look and its existing selection behaviour.
+
 Visual mode keeps a stable selection baseline while moving. Reversing direction restores the
-baseline outside the current range. Escape or V leaves visual mode while retaining the result;
-subsequent keyboard movement and filename finding move the cursor without replacing that selection.
-Another visual range starts from the retained selection. A subsequent Escape or a plain mouse
-selection restores normal selection behavior. Directory, pane and tab changes end the
-mode, and sorting or filtering ends it to avoid reinterpreting an existing range. Details-tree
-selection remains within one parent folder.
+baseline outside the current range. Escape or V finishes the range and keeps the result;
+a later range builds on those marks. A second Escape clears them. Directory, pane and tab changes
+end visual mode; sorting or filtering ends it to avoid reinterpreting an existing range.
+Details-tree selections remain within one parent folder. Sequential next/previous movement,
+including Space's advance, stays in that folder rather than crossing to another tree owner.
+
+The preset uses Rummage's native workflows rather than loading Yazi plugins. Content search
+uses the built-in content finder, Tab opens Quick Look, preview scrolling uses Rummage's line
+increments, and Shift+A still creates a folder. Terminal suspension, forced paste, bulk-create,
+metadata line modes, tab rename/reordering, the Yazi task manager, and random/extension/separate
+alphabetical sorting have no matching preset action. U and Shift+M are additional Rummage
+bindings. Desktop input/editor controls remain in effect inside text fields and dialogs.
 
 Filename find is separate from filtering and recursive search: it keeps every visible entry in
 place, remembers the query for the current location and wraps through matches. It follows the

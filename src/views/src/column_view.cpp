@@ -892,7 +892,11 @@ bool ColumnView::navigate(const NavigationRequest& request) {
     auto& column = *columns_[focus_].column;
     auto& folder = column.folder();
     using Target = NavigationRequest::Target;
-    if (request.target == Target::first)
+    if (request.target == Target::relative &&
+        (request.direction == NavigationRequest::Direction::next ||
+         request.direction == NavigationRequest::Direction::previous)) {
+        (folder).move_cursor(navigation_distance(request, 0, 1), request.selection, false);
+    } else if (request.target == Target::first)
         folder.set_cursor(0, request.selection);
     else if (request.target == Target::last)
         folder.set_cursor(std::numeric_limits<std::size_t>::max(), request.selection);

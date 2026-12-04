@@ -507,7 +507,7 @@ void Folder::set_cursor(std::optional<std::size_t> index, SelectMode mode) {
         end_visual();
     }
     if (mode != SelectMode::keep)
-        retain_visual_selection_ = false;
+        retain_selection_ = false;
     switch (mode) {
         case SelectMode::replace:
             selected_ = {name};
@@ -642,7 +642,7 @@ void Folder::select_name(std::string name) {
 bool Folder::begin_visual(bool deselect) {
     if (entries().empty())
         return false;
-    retain_visual_selection_ = false;
+    retain_selection_ = false;
     if (!cursor_index_)
         set_cursor(0, SelectMode::keep);
     visual_anchor_ = cursor_name_;
@@ -653,13 +653,48 @@ bool Folder::begin_visual(bool deselect) {
 }
 
 void Folder::end_visual(bool retain_selection) {
-    retain_visual_selection_ = retain_selection && visual_active();
+    retain_selection_ = retain_selection && visual_active();
     if (!visual_active())
         return;
     visual_anchor_.clear();
     visual_baseline_.clear();
     visual_deselect_ = false;
     redraw_();
+}
+
+void Folder::toggle_mark() {
+    const auto& list = entries();
+    if (list.empty())
+        return;
+    const auto index = cursor_index_.value_or(0);
+    // Desktop browsing selects the hovered entry implicitly. The first Space
+    // marks it; later presses toggle actual marks, including a completed range.
+    if (!retain_selection_ && !visual_active() && single_selection())
+        selected_.clear();
+    end_visual();
+    const auto& name = list[index].key();
+    if (selected_.erase(name) == 0)
+        selected_.insert(name);
+    anchor_ = name;
+    cursor_index_ = index;
+    cursor_name_ = name;
+    cursor_expected_ = false;
+    press_pending_ = false;
+    retain_selection_ = true;
+    reveal_ = Reveal::glide;
+    selection_changed();
+}
+
+void Folder::toggle_selection_next() {
+    toggle_mark();
+    move_cursor(1, SelectMode::keep);
+}
+
+void Folder::clear_marks() {
+    end_visual();
+    selected_.clear();
+    retain_selection_ = true;
+    selection_changed();
 }
 
 void Folder::set_find_query(std::string query) {
@@ -704,8 +739,9 @@ bool Folder::find_next(bool backwards, bool include_current) {
     return true;
 }
 
-void Folder::select_all() {
+void Folder::select_all(bool persistent) {
     end_visual();
+    retain_selection_ = persistent;
     const std::vector<fs::Entry>& list = entries();
     if (list.empty()) {
         return;
@@ -721,8 +757,11 @@ void Folder::select_all() {
     selection_changed();
 }
 
-void Folder::invert_selection() {
+void Folder::invert_selection(bool persistent) {
+    if (persistent && !retain_selection_ && !visual_active() && single_selection())
+        selected_.clear();
     end_visual();
+    retain_selection_ = persistent;
     const std::vector<fs::Entry>& list = entries();
     if (list.empty()) {
         return;
