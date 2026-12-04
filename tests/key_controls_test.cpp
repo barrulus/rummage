@@ -33,8 +33,10 @@ struct Fixture {
     fs::DirectoryWatcher watcher{loop};
     Browser browser{loop, pool, watcher, fs::MimeDatabase::load(), [] {}, [](ui::CursorShape) {}};
 
-    Fixture() {
+    explicit Fixture(const std::vector<std::string>& extra_folders = {}) {
         std::filesystem::create_directories(root / "child");
+        for (const auto& name : extra_folders)
+            std::filesystem::create_directories(root / name);
         std::ofstream{root / "alpha.txt"} << "one";
         std::ofstream{root / "beta.txt"} << "longer than alpha";
         std::ofstream{root / "éClair.txt"} << "x";
@@ -477,4 +479,155 @@ TEST_CASE(
     CHECK(f.cursor() == "alpha.txt");
     CHECK(f.browser.type_jump_prefix().empty());
     CHECK(f.browser.status_bar().message() == availability.reason);
+}
+
+TEST_CASE("key controls: Columns visual folder ranges survive preview column changes") {
+    bool filtered = false;
+    SUBCASE("without a name filter") {}
+    SUBCASE("with a name filter") { filtered = true; }
+    Fixture f{{"child-b", "child-c"}};
+    core::Config config;
+    config.keyboard.preset = "yazi";
+    f.configure(config);
+    f.browser.set_mode(Browser::Mode::columns);
+    REQUIRE(f.settle());
+    if (filtered)
+        f.browser.set_name_filter("child*");
+    const auto folder = f.folder();
+    folder->select_name("child");
+    REQUIRE(f.settle());
+    REQUIRE(f.browser.columns().column_count() == 2);
+
+    REQUIRE(f.press(XKB_KEY_v, "v"));
+    REQUIRE(folder->visual_active());
+    REQUIRE(f.press(XKB_KEY_j, "j"));
+    CHECK(folder->visual_active());
+    CHECK(folder->selected_names() == std::vector<std::string>{"child", "child-b"});
+    CHECK(f.browser.columns().column_count() == 1);
+    REQUIRE(f.press(XKB_KEY_j, "j"));
+    CHECK(folder->visual_active());
+    CHECK(folder->selected_names() == std::vector<std::string>{"child", "child-b", "child-c"});
+    REQUIRE(f.press(XKB_KEY_k, "k"));
+    REQUIRE(f.press(XKB_KEY_k, "k"));
+    REQUIRE(f.settle());
+    CHECK(folder->visual_active());
+    CHECK(folder->selected_names() == std::vector<std::string>{"child"});
+    CHECK(f.browser.columns().column_count() == 2);
+    CHECK(f.folder() == folder);
+    REQUIRE(f.press(XKB_KEY_j, "j"));
+    CHECK(folder->visual_active());
+    CHECK(folder->selected_names() == std::vector<std::string>{"child", "child-b"});
+    REQUIRE(f.press(XKB_KEY_Escape));
+    CHECK_FALSE(folder->visual_active());
+    CHECK(folder->selected_names() == std::vector<std::string>{"child", "child-b"});
+
+    // An actual filter edit still ends the range; only preview churn is ignored.
+    REQUIRE(f.press(XKB_KEY_v, "v"));
+    REQUIRE(folder->visual_active());
+    f.browser.set_name_filter("child-b");
+    CHECK_FALSE(folder->visual_active());
+}
+
+TEST_CASE("key controls: Columns can start visual deselection on a folder") {
+    Fixture f{{"child-b", "child-c"}};
+    core::Config config;
+    config.keyboard.preset = "yazi";
+    f.configure(config);
+    f.browser.set_mode(Browser::Mode::columns);
+    REQUIRE(f.settle());
+    const auto folder = f.folder();
+    folder->select_name("child");
+    REQUIRE(f.settle());
+    REQUIRE(f.browser.columns().column_count() == 2);
+
+    REQUIRE(f.press(XKB_KEY_V, "V", {.shift = true}));
+    CHECK(folder->visual_active());
+    CHECK(folder->visual_deselecting());
+    CHECK(folder->selected_count() == 0);
+    CHECK(f.browser.columns().column_count() == 1);
+    REQUIRE(f.press(XKB_KEY_j, "j"));
+    CHECK(folder->visual_active());
+    CHECK(folder->selected_count() == 0);
+    REQUIRE(f.press(XKB_KEY_k, "k"));
+    CHECK(folder->visual_active());
+    CHECK(folder->selected_count() == 0);
+    CHECK(f.folder() == folder);
+    REQUIRE(f.press(XKB_KEY_Escape));
+    CHECK_FALSE(folder->visual_active());
+    CHECK(folder->selected_count() == 0);
+}
+
+TEST_CASE("key controls: finished visual selections survive subsequent cursor movement") {
+    for (const auto mode : {Browser::Mode::columns, Browser::Mode::grid, Browser::Mode::details}) {
+        CAPTURE(static_cast<int>(mode));
+        Fixture f;
+        core::Config config;
+        config.keyboard.preset = "yazi";
+        f.configure(config);
+        f.browser.set_mode(mode);
+        REQUIRE(f.settle());
+        const auto folder = f.folder();
+        folder->select_name("alpha.txt");
+        REQUIRE(f.press(XKB_KEY_v, "v"));
+        REQUIRE(f.press(XKB_KEY_j, "j"));
+        const std::vector<std::string> chosen{"alpha.txt", "beta.txt"};
+        REQUIRE(folder->selected_names() == chosen);
+        SUBCASE("finish with Escape") { REQUIRE(f.press(XKB_KEY_Escape)); }
+        SUBCASE("finish with v") { REQUIRE(f.press(XKB_KEY_v, "v")); }
+        CHECK_FALSE(folder->visual_active());
+        REQUIRE(f.press(XKB_KEY_j, "j"));
+        CHECK(f.cursor() == "éClair.txt");
+        CHECK(folder->selected_names() == chosen);
+        REQUIRE(f.press(XKB_KEY_g, "g"));
+        REQUIRE(f.press(XKB_KEY_g, "g"));
+        CHECK(f.cursor() == "child");
+        CHECK(folder->selected_names() == chosen);
+        folder->set_find_query("Écl");
+        REQUIRE(folder->find_next());
+        CHECK(f.cursor() == "éClair.txt");
+        CHECK(folder->selected_names() == chosen);
+
+        // A second visual range adds to the completed selection.
+        REQUIRE(f.press(XKB_KEY_v, "v"));
+        CHECK(folder->selected_count() == 3);
+        REQUIRE(f.press(XKB_KEY_Escape));
+        REQUIRE(f.press(XKB_KEY_Escape));
+        CHECK(folder->selected_names() == std::vector<std::string>{"éClair.txt"});
+        REQUIRE(f.press(XKB_KEY_k, "k"));
+        CHECK(folder->selected_names() == std::vector<std::string>{"beta.txt"});
+
+        // A plain mouse selection restores ordinary desktop selection semantics.
+        REQUIRE(f.press(XKB_KEY_v, "v"));
+        REQUIRE(f.press(XKB_KEY_k, "k"));
+        REQUIRE(f.press(XKB_KEY_Escape));
+        folder->press(2, views::SelectMode::replace);
+        folder->release_press();
+        REQUIRE(f.press(XKB_KEY_j, "j"));
+        CHECK(folder->selected_names() == std::vector<std::string>{"éClair.txt"});
+    }
+}
+
+TEST_CASE("key controls: finished visual selection also retains single and empty results") {
+    for (const auto mode : {Browser::Mode::columns, Browser::Mode::grid, Browser::Mode::details}) {
+        CAPTURE(static_cast<int>(mode));
+        Fixture f;
+        core::Config config;
+        config.keyboard.preset = "yazi";
+        f.configure(config);
+        f.browser.set_mode(mode);
+        REQUIRE(f.settle());
+        const auto folder = f.folder();
+        folder->select_name("alpha.txt");
+        SUBCASE("single selected file") { REQUIRE(f.press(XKB_KEY_v, "v")); }
+        SUBCASE("empty deselected range") { REQUIRE(f.press(XKB_KEY_V, "V", {.shift = true})); }
+        const auto chosen = folder->selected_names();
+        REQUIRE(f.press(XKB_KEY_Escape));
+        REQUIRE(f.press(XKB_KEY_j, "j"));
+        CHECK(f.cursor() == "beta.txt");
+        CHECK(folder->selected_names() == chosen);
+        REQUIRE(f.press(XKB_KEY_Escape));
+        CHECK(folder->selected_names() == std::vector<std::string>{"beta.txt"});
+        REQUIRE(f.press(XKB_KEY_j, "j"));
+        CHECK(folder->selected_names() == std::vector<std::string>{"éClair.txt"});
+    }
 }

@@ -243,8 +243,10 @@ G then D is `keys = ["g", "d"]`. Existing preview scrolling with Alt+J/K and
 Alt+Page Up/Down remains available. No numeric repeat prefix is reserved.
 
 Visual mode keeps a stable selection baseline while moving. Reversing direction restores the
-baseline outside the current range. Escape first leaves visual mode while retaining the result;
-a subsequent Escape follows normal selection behavior. Directory, pane and tab changes end the
+baseline outside the current range. Escape or V leaves visual mode while retaining the result;
+subsequent keyboard movement and filename finding move the cursor without replacing that selection.
+Another visual range starts from the retained selection. A subsequent Escape or a plain mouse
+selection restores normal selection behavior. Directory, pane and tab changes end the
 mode, and sorting or filtering ends it to avoid reinterpreting an existing range. Details-tree
 selection remains within one parent folder.
 

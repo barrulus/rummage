@@ -937,3 +937,17 @@ TEST_CASE("column view: picker restrictions follow the last column independently
     REQUIRE(f.view.column_count() == 1);
     CHECK(f.view.column(0).folder().entries().size() == 2);
 }
+
+TEST_CASE("column view: adopting a folder applies the initial empty filter") {
+    Fixture f;
+    const auto mime = rummage::fs::MimeDatabase::load();
+    auto folder = std::make_shared<Folder>(f.loop, f.pool, f.watcher, mime, f.root, [] {});
+    REQUIRE(run_until(f.loop, [&] { return !folder->loading(); }));
+    REQUIRE(folder->entries().size() == 3);
+    folder->set_entry_filter([](const auto& entry) { return entry.name == "readme.md"; });
+    REQUIRE(folder->entries().size() == 1);
+    ColumnView columns{f.loop, f.pool, f.watcher, mime, [] {}, [](rummage::ui::CursorShape) {}};
+    columns.show(folder);
+    REQUIRE(run_until(f.loop, [&] { return !columns.loading(); }));
+    CHECK(folder->entries().size() == 3);
+}
