@@ -128,6 +128,8 @@ for the command IDs and a J/K movement example.
 Choose **Settings → General → Keyboard preset**, or set `[keyboard] preset = "yazi"`.
 Desktop remains the default. Reset **Type to jump** to inherit the selected preset's
 behavior; an explicit value remains in effect when switching presets.
+In Yazi file views, Space toggles a file's selection and advances; movement preserves those
+marks. Desktop Space continues to open Quick Look. See [shortcuts](shortcuts.md#yazi-inspired-preset).
 
 Each `[[bindings]]` record describes one ordered sequence. Use separate records for
 alternatives. This example adds a two-key folder jump:

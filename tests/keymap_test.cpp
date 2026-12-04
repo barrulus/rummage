@@ -219,6 +219,35 @@ TEST_CASE(
                               [&](const auto& entry) { return entry.spec.id == disabled.id; }));
 }
 
+TEST_CASE("keymap: Space selects in Yazi file views and retains preview and input ownership") {
+    for (const auto preset : {"desktop", "yazi"}) {
+        core::Config config;
+        config.keyboard.preset = preset;
+        const auto compiled = views::compile_keymap(config);
+        REQUIRE(compiled.errors.empty());
+        for (const auto view :
+             {views::scope::kColumns, views::scope::kGrid, views::scope::kDetails}) {
+            views::InputResolver resolver;
+            const auto match =
+                resolver.resolve(compiled.keymap, key(XKB_KEY_space), {.view = view});
+            REQUIRE(match.invocation);
+            CHECK(match.invocation->command ==
+                  (std::string_view{preset} == "yazi" ? "toggle_selection_next" : "quick_look"));
+            CHECK(resolver.resolve(compiled.keymap, key(XKB_KEY_space, {}, true), {.view = view})
+                      .kind == views::ResolveKind::consumed);
+        }
+        views::InputResolver resolver;
+        const auto preview = resolver.resolve(compiled.keymap, key(XKB_KEY_space),
+                                              {.component = views::InputComponent::preview});
+        REQUIRE(preview.invocation);
+        CHECK(preview.invocation->command != "toggle_selection_next");
+        CHECK(resolver
+                  .resolve(compiled.keymap, key(XKB_KEY_space),
+                           {.component = views::InputComponent::input})
+                  .kind == views::ResolveKind::unmatched);
+    }
+}
+
 TEST_CASE("keymap: yazi preset has folder branches sorting and explicit directory navigation") {
     core::Config config;
     config.keyboard.preset = "yazi";

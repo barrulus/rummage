@@ -230,6 +230,7 @@ key. Its additional file-list bindings are:
 | N / Shift+N | Next / previous filename match |
 | F | Filter filenames |
 | V / Shift+V | Begin visual selection / deselection |
+| Space | Toggle the current file's selection and advance to the next entry |
 | T | New tab |
 | [ / ] | Previous / next tab |
 | G then G / Shift+G | First / last entry |
@@ -241,6 +242,13 @@ key. Its additional file-list bindings are:
 Letters in this table name the key; Shift is required only where shown. For example,
 G then D is `keys = ["g", "d"]`. Existing preview scrolling with Alt+J/K and
 Alt+Page Up/Down remains available. No numeric repeat prefix is reserved.
+
+Space marks the focused file and advances one entry. Further presses toggle individual marks;
+J/K and filename finding preserve them. At the last entry, Space toggles without wrapping.
+Escape or a normal mouse selection restores ordinary selection behaviour. This is the
+`toggle_selection_next` command; it is separate from `toggle_selection` (Ctrl+Space), which
+does not advance. Space still opens Quick Look in the Desktop preset and keeps its existing
+behaviour inside an open preview.
 
 Visual mode keeps a stable selection baseline while moving. Reversing direction restores the
 baseline outside the current range. Escape or V leaves visual mode while retaining the result;

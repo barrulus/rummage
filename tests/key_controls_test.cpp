@@ -161,6 +161,7 @@ TEST_CASE("key controls: unsupported Insights commands leave covered file views 
             {"sort", {{"key", std::string{"size"}}}},
             {"visual_select", {}},
             {"visual_deselect", {}},
+            {"toggle_selection_next", {}},
             {"find_name", {{"query", std::string{"beta"}}}},
             {"find_next", {}},
             {"find_previous", {}}};
@@ -605,6 +606,78 @@ TEST_CASE("key controls: finished visual selections survive subsequent cursor mo
         REQUIRE(f.press(XKB_KEY_j, "j"));
         CHECK(folder->selected_names() == std::vector<std::string>{"éClair.txt"});
     }
+}
+
+TEST_CASE("key controls: Yazi Space marks individual entries and preserves earlier marks") {
+    for (const auto mode : {Browser::Mode::columns, Browser::Mode::grid, Browser::Mode::details}) {
+        CAPTURE(static_cast<int>(mode));
+        Fixture f{{"child-b", "child-c"}};
+        core::Config config;
+        config.keyboard.preset = "yazi";
+        config.keyboard.wrap = true;
+        add_binding(config, "find-marked", {"F12"}, {"find_name", {{"query", std::string{"éCl"}}}});
+        f.configure(config);
+        f.browser.set_mode(mode);
+        REQUIRE(f.settle());
+        const auto folder = f.folder();
+        folder->select_name("child");
+        REQUIRE(f.settle());
+        REQUIRE(f.press(XKB_KEY_space, " "));
+        CHECK_FALSE(f.browser.quick_look().is_open());
+        CHECK_FALSE(folder->visual_active());
+        CHECK(f.folder() == folder);
+        CHECK(f.cursor() == "child-b");
+        CHECK(folder->selected_names() == std::vector<std::string>{"child"});
+        REQUIRE(f.press(XKB_KEY_j, "j"));
+        CHECK(f.cursor() == "child-c");
+        REQUIRE(f.press(XKB_KEY_space, " "));
+        CHECK(f.cursor() == "alpha.txt");
+        CHECK(folder->selected_names() == std::vector<std::string>{"child", "child-c"});
+        REQUIRE(f.press(XKB_KEY_space, " "));
+        CHECK(f.cursor() == "beta.txt");
+        CHECK(folder->selected_names() ==
+              std::vector<std::string>{"child", "child-c", "alpha.txt"});
+        REQUIRE(f.press(XKB_KEY_k, "k"));
+        REQUIRE(f.press(XKB_KEY_space, " "));
+        CHECK(f.cursor() == "beta.txt");
+        CHECK(folder->selected_names() == std::vector<std::string>{"child", "child-c"});
+        REQUIRE(f.press(XKB_KEY_G, "G", {.shift = true}));
+        REQUIRE(f.press(XKB_KEY_space, " "));
+        // Advancing at the last entry clamps even when ordinary movement wraps.
+        CHECK(f.cursor() == "éClair.txt");
+        CHECK(folder->selected_names() ==
+              std::vector<std::string>{"child", "child-c", "éClair.txt"});
+        REQUIRE(f.press(XKB_KEY_space, " "));
+        CHECK(folder->selected_names() == std::vector<std::string>{"child", "child-c"});
+        REQUIRE(f.press(XKB_KEY_F12));
+        CHECK(f.cursor() == "éClair.txt");
+        CHECK(folder->selected_names() == std::vector<std::string>{"child", "child-c"});
+        REQUIRE(f.press(XKB_KEY_v, "v"));
+        CHECK(folder->selected_count() == 3);
+        REQUIRE(f.press(XKB_KEY_Escape));
+        REQUIRE(f.press(XKB_KEY_space, " "));
+        CHECK(folder->selected_names() == std::vector<std::string>{"child", "child-c"});
+        REQUIRE(f.press(XKB_KEY_Escape));
+        CHECK(folder->selected_names() == std::vector<std::string>{"éClair.txt"});
+        REQUIRE(f.press(XKB_KEY_k, "k"));
+        CHECK(folder->selected_names() == std::vector<std::string>{"beta.txt"});
+    }
+}
+
+TEST_CASE("key controls: Yazi Space can clear its final mark without reselecting on movement") {
+    Fixture f;
+    core::Config config;
+    config.keyboard.preset = "yazi";
+    f.configure(config);
+    REQUIRE(f.settle());
+    const auto folder = f.folder();
+    folder->select_name("alpha.txt");
+    REQUIRE(f.press(XKB_KEY_space, " "));
+    REQUIRE(f.press(XKB_KEY_k, "k"));
+    REQUIRE(f.press(XKB_KEY_space, " "));
+    CHECK(folder->selected_count() == 0);
+    REQUIRE(f.press(XKB_KEY_j, "j"));
+    CHECK(folder->selected_count() == 0);
 }
 
 TEST_CASE("key controls: finished visual selection also retains single and empty results") {

@@ -373,8 +373,8 @@ CommandAvailability Browser::command_availability(const core::CommandInvocation&
     if (pane().insights.is_open() &&
         (invocation.command == "enter_directory" || invocation.command == "sort" ||
          invocation.command == "visual_select" || invocation.command == "visual_deselect" ||
-         invocation.command == "find_name" || invocation.command == "find_next" ||
-         invocation.command == "find_previous"))
+         invocation.command == "toggle_selection_next" || invocation.command == "find_name" ||
+         invocation.command == "find_next" || invocation.command == "find_previous"))
         return unavailable(i18n::mark("Use Show in Folder for file actions"));
     const auto folder = current_folder();
     if (invocation.command == "enter_directory") {
@@ -523,6 +523,10 @@ void Browser::execute_command(const core::CommandInvocation& invocation, Clock::
                                 : i18n::tr("Visual selection finished")},
                 true);
         }
+    } else if (invocation.command == "toggle_selection_next") {
+        if (const auto folder = current_folder())
+            folder->toggle_selection_next();
+        redraw_();
     } else if (invocation.command == "find_name") {
         if (invocation.args.contains("query")) {
             const auto folder =

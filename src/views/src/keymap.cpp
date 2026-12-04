@@ -453,6 +453,7 @@ void add_yazi(std::vector<CompiledBinding>& bindings, const core::Config& config
     plain("f", "filter_names");
     plain("v", "visual_select");
     plain("Shift+v", "visual_deselect");
+    plain("Space", "toggle_selection_next");
     plain("t", "new_tab");
     plain("[", "previous_tab");
     plain("]", "next_tab");

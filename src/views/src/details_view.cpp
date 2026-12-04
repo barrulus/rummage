@@ -1157,7 +1157,7 @@ bool DetailsView::find_next(std::string_view query, bool backwards, bool include
             backwards ? (first + count - step % count) % count : (first + step) % count;
         const auto& row = tree_rows_[index];
         if (filename_contains(row.folder->entries()[row.entry].label(), query)) {
-            focus_row(index, SelectMode::replace);
+            focus_row(index, folder_->navigation_selection(SelectMode::replace));
             redraw_();
             return true;
         }
