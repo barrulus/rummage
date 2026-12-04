@@ -80,7 +80,11 @@ void ColumnView::refresh_filters(bool force) {
         const bool scoped = filter_folder_.empty()
                                 ? last
                                 : slot.column->path().lexically_normal() == filter_folder_;
-        const unsigned roles = reveal_.empty() ? (scoped ? 1U : 0U) | (last ? 2U : 0U) : 0U;
+        // Preview columns can appear/disappear during a visual range. Only a change
+        // to an actual filter should reapply predicates and end that range.
+        const unsigned roles = reveal_.empty() ? (scoped && entry_filter_ ? 1U : 0U) |
+                                                     (last && fallback_filter_ ? 2U : 0U)
+                                               : 0U;
         if (force || roles != slot.filter_roles) {
             slot.filter_roles = roles;
             fs::Listing::Predicate predicate = scoped ? entry_filter_ : fs::Listing::Predicate{};

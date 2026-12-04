@@ -206,8 +206,10 @@ private:
     struct Slot {
         std::unique_ptr<Column> column;
         float width{kDefaultColumnWidth};
-        unsigned filter_roles{0};  // 1: folder name filter; 2: last-column picker restriction
-        float x{0.0F};             // left edge in content coordinates, set by layout()
+        // Unset until the initial filter is applied, even when both predicates are empty.
+        // Bits: 1 = folder name filter, 2 = last-column picker restriction.
+        std::optional<unsigned> filter_roles{};
+        float x{0.0F};  // left edge in content coordinates, set by layout()
     };
 
     enum class Axis : std::uint8_t { none, vertical, horizontal };
