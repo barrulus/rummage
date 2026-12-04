@@ -1122,7 +1122,7 @@ private:
     bool binding_key(const ui::KeyEvent& event, Clock::time_point now);
     bool terminal_binding_key(const ui::KeyEvent& event, Clock::time_point now);
     void sync_key_context();
-    void open_name_find();
+    void open_name_find(bool backwards = false);
     void find_name(bool backwards, bool include_current = false);
 
     void take_pointer(const ui::PointerEvent& event, Clock::time_point now);

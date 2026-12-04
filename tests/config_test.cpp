@@ -893,3 +893,39 @@ TEST_CASE("keyboard config: malformed binding records are blocking with actionab
     REQUIRE_FALSE(result.validation_errors.empty());
     CHECK(result.validation_errors.front().starts_with("bad-keys.toml:"));
 }
+
+TEST_CASE("keyboard config: command chains parse typed steps and reject malformed records") {
+    const auto parse_chain = [](std::string_view text) {
+        return parse_config(text, "chains.toml");
+    };
+    const auto parsed = parse_chain(R"(
+[[bindings]]
+id = "mark-next"
+keys = ["Space"]
+commands = [
+  { command = "toggle_selection", args = { persistent = true } },
+  { command = "move", args = { direction = "next", selection = "keep" } }
+]
+)");
+    REQUIRE(parsed.validation_errors.empty());
+    REQUIRE(parsed.config.bindings.size() == 1);
+    const auto& command = parsed.config.bindings.front().invocation;
+    CHECK(command.command == "chain");
+    REQUIRE(command.steps.size() == 2);
+    CHECK(command.steps[0].command == "toggle_selection");
+    CHECK(std::get<bool>(command.steps[0].args.at("persistent")));
+    CHECK(std::get<std::string>(command.steps[1].args.at("direction")) == "next");
+    for (const auto* fields :
+         {"commands=[]", "commands=['copy']", "commands=[{}]", "commands=[{command='chain'}]",
+          "commands=[{command='copy',commands=[]}]", "commands=[{command='copy',args={x=1.5}}]",
+          "commands=[{command='copy'}]\ncommand='paste'", "commands=[{command='copy'}]\nargs={}",
+          "commands=42"}) {
+        CAPTURE(fields);
+        CHECK_FALSE(parse_chain(std::string{"[[bindings]]\nid='bad'\nkeys=['F12']\n"} + fields)
+                        .bindings_valid);
+    }
+    std::string long_chain = "[[bindings]]\nid='long'\nkeys=['F12']\ncommands=[";
+    for (unsigned i = 0; i < 17; ++i)
+        long_chain += "{command='copy'},";
+    CHECK_FALSE(parse_chain(long_chain + "]").bindings_valid);
+}

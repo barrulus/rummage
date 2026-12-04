@@ -662,7 +662,7 @@ void Folder::end_visual(bool retain_selection) {
     redraw_();
 }
 
-void Folder::toggle_selection_next() {
+void Folder::toggle_mark() {
     const auto& list = entries();
     if (list.empty())
         return;
@@ -676,12 +676,24 @@ void Folder::toggle_selection_next() {
     if (selected_.erase(name) == 0)
         selected_.insert(name);
     anchor_ = name;
-    cursor_index_ = std::min(index + 1, list.size() - 1);
-    cursor_name_ = list[*cursor_index_].key();
+    cursor_index_ = index;
+    cursor_name_ = name;
     cursor_expected_ = false;
     press_pending_ = false;
     retain_selection_ = true;
     reveal_ = Reveal::glide;
+    selection_changed();
+}
+
+void Folder::toggle_selection_next() {
+    toggle_mark();
+    move_cursor(1, SelectMode::keep);
+}
+
+void Folder::clear_marks() {
+    end_visual();
+    selected_.clear();
+    retain_selection_ = true;
     selection_changed();
 }
 
@@ -727,8 +739,9 @@ bool Folder::find_next(bool backwards, bool include_current) {
     return true;
 }
 
-void Folder::select_all() {
+void Folder::select_all(bool persistent) {
     end_visual();
+    retain_selection_ = persistent;
     const std::vector<fs::Entry>& list = entries();
     if (list.empty()) {
         return;
@@ -744,8 +757,11 @@ void Folder::select_all() {
     selection_changed();
 }
 
-void Folder::invert_selection() {
+void Folder::invert_selection(bool persistent) {
+    if (persistent && !retain_selection_ && !visual_active() && single_selection())
+        selected_.clear();
     end_visual();
+    retain_selection_ = persistent;
     const std::vector<fs::Entry>& list = entries();
     if (list.empty()) {
         return;

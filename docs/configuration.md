@@ -154,6 +154,11 @@ its keys or command. Removing that override restores inheritance; disabling keep
 it disabled across reloads and preset changes. Settings shows effective IDs and
 whether each binding comes from the preset, a legacy override or a custom record.
 
+For an ordered action chain, use `commands = [{ command = "...", args = { ... } }, ...]`
+instead of `command` and `args`. There may be 1–16 steps with no nested chains. Each step uses
+the same registered commands and argument validation. See [command chains](shortcuts.md#command-chains)
+for supported contexts, execution boundaries and the Space-selection example.
+
 `keys` contains one to eight chords, and a configuration can contain up to 4096
 structured records. `Shift+g` explicitly includes Shift; a bare uppercase letter such as `G` is
 rejected. Conventional modified spelling such as `Ctrl+C` remains accepted. Modifiers are `Ctrl`, `Alt`, `Shift` and `Super`; key names

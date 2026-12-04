@@ -13,6 +13,25 @@ namespace rummage::views {
 namespace {
 
 constexpr std::array kCommands{
+    CommandDescriptor{"chain", i18n::mark("Command chain"), Command::none, false, true},
+    CommandDescriptor{"close_tab_or_quit", i18n::mark("Close the tab"), Command::none, false,
+                      false},
+    CommandDescriptor{"find_content", i18n::mark("Find File Contents…"), Command::none, false,
+                      false},
+    CommandDescriptor{"cancel_search", i18n::mark("Close search"), Command::none, false, true},
+    CommandDescriptor{"open_trash", i18n::mark("Trash"), Command::none, false, true},
+    CommandDescriptor{"open_with", i18n::mark("Open With…"), Command::none, false, false},
+    CommandDescriptor{"paste_link", i18n::mark("Paste Absolute Links"), Command::none, false,
+                      false},
+    CommandDescriptor{"create_link", i18n::mark("Create Absolute Link"), Command::none, false,
+                      false},
+    CommandDescriptor{"reveal_link_target", i18n::mark("Show Link Target"), Command::none, false,
+                      false},
+    CommandDescriptor{"clear_yank", i18n::mark("Cancel"), Command::none, false, true},
+    CommandDescriptor{"clear_selection", i18n::mark("Select or unselect"), Command::none, false,
+                      true},
+    CommandDescriptor{"copy_value", i18n::mark("Copy file information"), Command::none, false,
+                      true},
     CommandDescriptor{"columns_view", i18n::mark("Columns"), Command::columns_view, false, true},
     CommandDescriptor{"reset_column_root", i18n::mark("Make Focused Folder Column Root"),
                       Command::reset_column_root, false, true},
@@ -273,6 +292,22 @@ std::vector<std::string> validate_invocation(const core::CommandInvocation& invo
         errors.push_back(std::format("unknown command '{}'", invocation.command));
         return errors;
     }
+    if (invocation.command == "chain") {
+        if (!invocation.args.empty() || invocation.steps.empty() ||
+            invocation.steps.size() > core::kMaximumCommandSteps)
+            errors.push_back("chain requires 1 to 16 commands and no args");
+        for (const auto& step : invocation.steps) {
+            if (step.command == "chain" || !step.steps.empty()) {
+                errors.push_back("nested command chains are not supported");
+                continue;
+            }
+            const auto problems = validate_invocation(step);
+            errors.insert(errors.end(), problems.begin(), problems.end());
+        }
+        return errors;
+    }
+    if (!invocation.steps.empty())
+        errors.push_back("only chains can contain commands");
     std::vector<std::string_view> allowed;
     const auto choice = [&](const char* name, std::initializer_list<std::string_view> choices,
                             bool required = false) {
@@ -317,12 +352,21 @@ std::vector<std::string> validate_invocation(const core::CommandInvocation& invo
                 std::format("command '{}': '{}' must be a boolean", invocation.command, name));
     };
     if (invocation.command == "move") {
-        choice("direction", {"up", "down", "left", "right"});
+        choice("direction", {"up", "down", "left", "right", "next", "previous"});
         choice("amount", {"item", "page", "half_page"});
         choice("target",
                {"relative", "first", "last", "viewport_top", "viewport_middle", "viewport_bottom"});
         choice("selection", {"replace", "extend", "keep", "toggle"});
         integer("count", 1, 10000, false);
+    } else if (invocation.command == "enter_directory") {
+        boolean("hovered");
+    } else if (invocation.command == "toggle_selection" || invocation.command == "select_all" ||
+               invocation.command == "invert_selection") {
+        boolean("persistent");
+    } else if (invocation.command == "paste_link" || invocation.command == "create_link") {
+        choice("kind", {"absolute", "relative", "hard"});
+    } else if (invocation.command == "copy_value") {
+        choice("kind", {"path", "url", "directory", "directory_url", "name", "stem"}, true);
     } else if (invocation.command == "go_to") {
         if (invocation.args.contains("path"))
             text("path");
@@ -342,6 +386,7 @@ std::vector<std::string> validate_invocation(const core::CommandInvocation& invo
     } else if (invocation.command == "select_tab") {
         integer("index", 1, 9, true);
     } else if (invocation.command == "find_name") {
+        boolean("backwards");
         allowed.emplace_back("query");
         if (const auto found = invocation.args.find("query"); found != invocation.args.end()) {
             const auto* value = std::get_if<std::string>(&found->second);
@@ -369,10 +414,12 @@ std::optional<NavigationRequest> navigation_request(const core::CommandInvocatio
     using Target = NavigationRequest::Target;
     if (invocation.command == "move") {
         const auto direction = string_arg(invocation, "direction", "down");
-        request.direction = direction == "up"      ? Direction::up
-                            : direction == "left"  ? Direction::left
-                            : direction == "right" ? Direction::right
-                                                   : Direction::down;
+        request.direction = direction == "next"       ? Direction::next
+                            : direction == "previous" ? Direction::previous
+                            : direction == "up"       ? Direction::up
+                            : direction == "left"     ? Direction::left
+                            : direction == "right"    ? Direction::right
+                                                      : Direction::down;
         const auto amount = string_arg(invocation, "amount", "item");
         request.amount = amount == "half_page" ? Amount::half_page
                          : amount == "page"    ? Amount::page

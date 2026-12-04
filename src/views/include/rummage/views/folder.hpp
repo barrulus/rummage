@@ -223,7 +223,9 @@ public:
 
     // Enter persistent marking, toggle the cursor's entry and advance one entry.
     // The ordinary single cursor selection becomes a mark on the first invocation.
+    void toggle_mark();
     void toggle_selection_next();
+    void clear_marks();
 
     [[nodiscard]] SelectMode navigation_selection(SelectMode mode) const noexcept {
         return retain_selection_ && mode == SelectMode::replace ? SelectMode::keep : mode;
@@ -241,11 +243,11 @@ public:
     [[nodiscard]] std::vector<std::size_t> find_matches() const;
     bool find_next(bool backwards = false, bool include_current = false);
 
-    void select_all();
+    void select_all(bool persistent = false);
 
     // The entries shown that are not selected become the selection (Ctrl+Shift+I). The cursor
     // stays; with none, or one waiting for its entry, it goes to the first entry selected.
-    void invert_selection();
+    void invert_selection(bool persistent = false);
 
     // The entries shown whose names match a literal substring or wildcard pattern, case aside, as
     // indices in listing order.

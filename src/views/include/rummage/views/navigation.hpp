@@ -12,7 +12,7 @@ namespace rummage::views {
 
 // A command describes intent; each view supplies its visible rows and geometry.
 struct NavigationRequest {
-    enum class Direction : std::uint8_t { up, down, left, right };
+    enum class Direction : std::uint8_t { up, down, left, right, next, previous };
     enum class Amount : std::uint8_t { item, page, half_page };
     enum class Target : std::uint8_t {
         relative,
@@ -67,7 +67,8 @@ inline std::ptrdiff_t navigation_distance(const NavigationRequest& request, floa
         amount = std::max<std::ptrdiff_t>(1, visible / 2);
     amount *= static_cast<std::ptrdiff_t>(std::clamp<std::size_t>(request.count, 1, 10000));
     return request.direction == NavigationRequest::Direction::up ||
-                   request.direction == NavigationRequest::Direction::left
+                   request.direction == NavigationRequest::Direction::left ||
+                   request.direction == NavigationRequest::Direction::previous
                ? -amount
                : amount;
 }

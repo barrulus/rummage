@@ -5,6 +5,7 @@
 #include <xkbcommon/xkbcommon-keysyms.h>
 
 #include "rummage/core/i18n.hpp"
+#include "rummage/fs/trash.hpp"
 #include "rummage/views/browser.hpp"
 #include "rummage/views/commands.hpp"
 #include "rummage/views/component_controls.hpp"
@@ -364,6 +365,16 @@ CommandAvailability Browser::command_availability(const core::CommandInvocation&
     };
     if (!descriptor)
         return unavailable(i18n::mark("Unknown command"));
+    if (invocation.command == "chain") {
+        if (const auto problems = validate_invocation(invocation); !problems.empty())
+            return {false, problems.front()};
+        for (const auto& step : invocation.steps) {
+            const auto state = command_availability(step);
+            if (!state.enabled)
+                return state;
+        }
+        return {};
+    }
     if (picker_mode_ && !descriptor->picker_allowed)
         return unavailable(i18n::mark("This command is unavailable in a file picker"));
     if (batch_rename_preparing_ || batch_rename_running_)
@@ -373,19 +384,34 @@ CommandAvailability Browser::command_availability(const core::CommandInvocation&
     if (pane().insights.is_open() &&
         (invocation.command == "enter_directory" || invocation.command == "sort" ||
          invocation.command == "visual_select" || invocation.command == "visual_deselect" ||
-         invocation.command == "toggle_selection_next" || invocation.command == "find_name" ||
+         invocation.command == "toggle_selection_next" ||
+         invocation.command == "toggle_selection" || invocation.command == "select_all" ||
+         invocation.command == "invert_selection" || invocation.command == "clear_selection" ||
+         invocation.command == "open_with" || invocation.command == "paste_link" ||
+         invocation.command == "create_link" || invocation.command == "copy_value" ||
+         invocation.command == "reveal_link_target" || invocation.command == "find_name" ||
          invocation.command == "find_next" || invocation.command == "find_previous"))
         return unavailable(i18n::mark("Use Show in Folder for file actions"));
     const auto folder = current_folder();
     if (invocation.command == "enter_directory") {
-        const auto* entry = folder ? folder->single_selection() : nullptr;
+        const auto* entry = !folder                                 ? nullptr
+                            : argument<bool>(invocation, "hovered") ? folder->cursor_entry()
+                                                                    : folder->single_selection();
         if (!entry || !entry->is_directory() || folder->is_external_collection())
             return unavailable(i18n::mark("Select a folder first"));
     }
-    const bool writing = invocation.command == "new_file" || invocation.command == "new_folder" ||
-                         invocation.command == "rename" || invocation.command == "cut" ||
-                         invocation.command == "paste" || invocation.command == "trash" ||
-                         invocation.command == "erase" || invocation.command == "move_other_pane";
+    if (invocation.command == "open_with" &&
+        (!folder || !folder->cursor_entry() || !choices_ || !open_with_))
+        return unavailable(i18n::mark("No installed program supports this action and selection"));
+    if ((invocation.command == "paste_link" || invocation.command == "create_link") &&
+        (!folder || folder->is_collection()))
+        return unavailable(i18n::mark("Use Show in Folder for file actions"));
+    const bool writing = invocation.command == "paste_link" ||
+                         invocation.command == "create_link" || invocation.command == "new_file" ||
+                         invocation.command == "new_folder" || invocation.command == "rename" ||
+                         invocation.command == "cut" || invocation.command == "paste" ||
+                         invocation.command == "trash" || invocation.command == "erase" ||
+                         invocation.command == "move_other_pane";
     if (sidebar_.focused() && (writing || invocation.command == "copy" ||
                                invocation.command == "copy_name" || invocation.command == "action"))
         return unavailable(i18n::mark("Use Show in Folder for file actions"));
@@ -419,6 +445,24 @@ void Browser::execute_command(const core::CommandInvocation& invocation, Clock::
     const auto availability = command_availability(invocation);
     if (!availability.enabled) {
         show_message(availability.reason, false);
+        return;
+    }
+    if (invocation.command == "chain") {
+        sync_key_context();
+        const auto context = key_context_;
+        const auto operations = operations_;
+        const auto navigation = path_navigation_generation_;
+        for (const auto& step : invocation.steps) {
+            if (!command_availability(step).enabled)
+                break;
+            execute_command(step, now);
+            if (step.command == "quit" || step.command == "close_tab_or_quit")
+                return;
+            sync_key_context();
+            if (key_context_ != context || operations_ != operations ||
+                path_navigation_generation_ != navigation)
+                break;
+        }
         return;
     }
     const auto* descriptor = command_descriptor(invocation.command);
@@ -485,6 +529,11 @@ void Browser::execute_command(const core::CommandInvocation& invocation, Clock::
     } else if (invocation.command == "select_tab") {
         select_tab(static_cast<std::size_t>(argument<std::int64_t>(invocation, "index", 1) - 1));
     } else if (invocation.command == "enter_directory") {
+        if (argument<bool>(invocation, "hovered")) {
+            if (const auto folder = current_folder(); folder && folder->cursor_entry())
+                open(folder->path_of(*folder->cursor_entry()));
+            return;
+        }
         switch (pane().mode) {
             case Mode::columns:
                 pane().columns.enter_directory();
@@ -523,6 +572,84 @@ void Browser::execute_command(const core::CommandInvocation& invocation, Clock::
                                 : i18n::tr("Visual selection finished")},
                 true);
         }
+    } else if (invocation.command == "close_tab_or_quit") {
+        if (area().tabs.size() > 1)
+            close_tab(area().active);
+        else if (close_window_)
+            close_window_();
+        else if (quit_)
+            quit_();
+    } else if (invocation.command == "find_content") {
+        open_search_results({}, "content:");
+    } else if (invocation.command == "cancel_search") {
+        if (searching_results())
+            search_action(SearchResults::Action::close);
+    } else if (invocation.command == "open_trash") {
+        open(fs::trash_path());
+    } else if (invocation.command == "open_with") {
+        open_with_palette();
+    } else if (invocation.command == "paste_link" || invocation.command == "create_link") {
+        const auto kind = argument<std::string>(invocation, "kind", "absolute");
+        const auto link = kind == "relative" ? fs::LinkKind::relative
+                          : kind == "hard"   ? fs::LinkKind::hard
+                                             : fs::LinkKind::absolute;
+        if (invocation.command == "paste_link")
+            paste_links(link);
+        else
+            create_links(link);
+    } else if (invocation.command == "reveal_link_target") {
+        reveal_link_target();
+    } else if (invocation.command == "clear_yank") {
+        clipboard_ = {};
+        cut_marks_ = {};
+        if (system_.owned && system_.owned() && system_.clear)
+            system_.clear();
+        redraw_();
+    } else if (invocation.command == "copy_value") {
+        const auto folder = current_folder();
+        if (!folder)
+            return;
+        const auto kind = argument<std::string>(invocation, "kind");
+        std::vector<std::filesystem::path> paths;
+        if (kind == "directory" || kind == "directory_url")
+            paths.push_back(folder->path());
+        else {
+            const auto names = targets(*folder);
+            for (const auto& entry : folder->entries())
+                if (std::ranges::find(names, entry.key()) != names.end())
+                    paths.push_back(folder->path_of(entry));
+        }
+        std::string text;
+        if (kind == "url" || kind == "directory_url")
+            text = uri_list(paths);
+        else
+            for (const auto& path : paths) {
+                if (!text.empty())
+                    text += '\n';
+                text += kind == "name"   ? path.filename().string()
+                        : kind == "stem" ? path.stem().string()
+                                         : path.string();
+            }
+        copy_text(std::move(text));
+    } else if (invocation.command == "clear_selection") {
+        if (const auto folder = current_folder()) {
+            if (folder->visual_active())
+                folder->end_visual(true);
+            else
+                folder->clear_marks();
+        }
+    } else if (argument<bool>(invocation, "persistent") &&
+               (invocation.command == "toggle_selection" || invocation.command == "select_all" ||
+                invocation.command == "invert_selection")) {
+        if (const auto folder = current_folder()) {
+            if (invocation.command == "toggle_selection")
+                folder->toggle_mark();
+            else if (invocation.command == "select_all")
+                folder->select_all(true);
+            else
+                folder->invert_selection(true);
+        }
+        redraw_();
     } else if (invocation.command == "toggle_selection_next") {
         if (const auto folder = current_folder())
             folder->toggle_selection_next();
@@ -533,10 +660,10 @@ void Browser::execute_command(const core::CommandInvocation& invocation, Clock::
                 pane().mode == Mode::details ? pane().details.root_folder() : current_folder();
             if (folder) {
                 folder->set_find_query(argument<std::string>(invocation, "query"));
-                find_name(false, true);
+                find_name(argument<bool>(invocation, "backwards"), true);
             }
         } else
-            open_name_find();
+            open_name_find(argument<bool>(invocation, "backwards"));
     } else if (invocation.command == "find_next" || invocation.command == "find_previous") {
         find_name(invocation.command == "find_previous");
     } else if (invocation.command == "action") {
@@ -599,7 +726,7 @@ void Browser::find_name(bool backwards, bool include_current) {
     redraw_();
 }
 
-void Browser::open_name_find() {
+void Browser::open_name_find(bool backwards) {
     const auto folder =
         pane().mode == Mode::details ? pane().details.root_folder() : current_folder();
     if (!folder)
@@ -610,7 +737,7 @@ void Browser::open_name_find() {
     palette_use_ = PaletteUse::names;
     palette_.open_external(
         std::string{i18n::tr("Find a filename in this folder")},
-        [this, weak = std::weak_ptr{folder}](const std::string& query) {
+        [this, weak = std::weak_ptr{folder}, backwards](const std::string& query) {
             const auto shown = weak.lock();
             if (!shown)
                 return;
@@ -623,7 +750,7 @@ void Browser::open_name_find() {
                                  .label = std::string{i18n::tr("Find next filename")},
                                  .keys = {},
                                  .remember = false,
-                                 .action = [this] { find_name(false, true); },
+                                 .action = [this, backwards] { find_name(backwards, true); },
                                  .path = false,
                                  .quick_look = {},
                                  .open = {}});

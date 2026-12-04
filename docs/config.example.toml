@@ -706,3 +706,13 @@ git_tool = []
 # id = "the-binding-id"
 # disabled = true
 # Removing that record resets the binding to the selected preset.
+
+# Optional action chain (uncomment to assign it). All steps validate together.
+# [[bindings]]
+# id = "mark-and-next"
+# context = "files"
+# keys = ["Super+Space"]
+# commands = [
+#   { command = "toggle_selection", args = { persistent = true } },
+#   { command = "move", args = { direction = "next", selection = "keep" } }
+# ]

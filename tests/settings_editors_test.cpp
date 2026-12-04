@@ -829,3 +829,35 @@ TEST_CASE("removing inline and nested structured records preserves the remaining
         CHECK(parsed.config.font.size == 15);
     }
 }
+
+TEST_CASE("settings chains survive rebinding alternatives and conversion to single commands") {
+    EditorFixture fixture;
+    core::BindingSpec binding;
+    binding.id = "mark-next";
+    binding.keys = {"F12"};
+    binding.invocation = {
+        "chain",
+        {},
+        {{"toggle_selection", {{"persistent", true}}},
+         {"move", {{"direction", std::string{"next"}}, {"selection", std::string{"keep"}}}}}};
+    REQUIRE(fixture.editor.assign_binding(binding));
+    auto parsed = core::parse_config(fixture.text, "chain test");
+    REQUIRE(parsed.validation_errors.empty());
+    REQUIRE(parsed.config.bindings.size() == 1);
+    CHECK(parsed.config.bindings[0].invocation == binding.invocation);
+    binding.keys = {"F12", "x"};
+    REQUIRE(fixture.editor.assign_binding(binding));
+    parsed = core::parse_config(fixture.text, "chain test");
+    CHECK(parsed.config.bindings[0].keys == binding.keys);
+    CHECK(parsed.config.bindings[0].invocation == binding.invocation);
+    binding.invocation.steps[1].args["direction"] = std::string{"previous"};
+    REQUIRE(fixture.editor.assign_binding(binding));
+    CHECK(core::parse_config(fixture.text, "chain test").config.bindings[0].invocation ==
+          binding.invocation);
+    binding.invocation = {"copy", {}};
+    REQUIRE(fixture.editor.assign_binding(binding));
+    parsed = core::parse_config(fixture.text, "chain test");
+    CHECK(parsed.validation_errors.empty());
+    CHECK(parsed.config.bindings[0].invocation == binding.invocation);
+    CHECK(fixture.text.find("commands =") == std::string::npos);
+}

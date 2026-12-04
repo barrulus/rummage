@@ -16,6 +16,7 @@ using CommandArgument = std::variant<std::string, std::int64_t, bool>;
 struct CommandInvocation {
     std::string command;
     std::map<std::string, CommandArgument> args;
+    std::vector<CommandInvocation> steps{};  // Flat, bounded command chain.
     bool operator==(const CommandInvocation&) const = default;
 };
 
@@ -32,5 +33,6 @@ struct BindingSpec {
 
 inline constexpr std::size_t kMaximumBindings = 4096;
 inline constexpr std::size_t kMaximumSequenceLength = 8;
+inline constexpr std::size_t kMaximumCommandSteps = 16;
 
 }  // namespace rummage::core
