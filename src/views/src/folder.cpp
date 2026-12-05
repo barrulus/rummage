@@ -465,6 +465,7 @@ void Folder::on_change(const fs::ModelChange& change) {
     }
     if (select_first_pending_ && final_listing) {
         set_cursor(0);
+        redraw_();  // Empty or failed listings still need to replace the loading display.
         return;
     }
     if (had_cursor || had_selection) {
