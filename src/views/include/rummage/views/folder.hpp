@@ -176,14 +176,17 @@ public:
 
     [[nodiscard]] std::optional<std::size_t> cursor() const noexcept { return cursor_index_; }
 
-    // A cursor was asked for by name and its entry has not arrived yet.
+    // A cursor was requested before its entry arrived.
     [[nodiscard]] bool cursor_pending() const noexcept {
-        return !cursor_name_.empty() && !cursor_index_;
+        return select_first_pending_ || (!cursor_name_.empty() && !cursor_index_);
     }
 
     // Puts the cursor on an entry (clamped) and updates the selection as mode says. nullopt
     // removes the cursor and clears the selection.
     void set_cursor(std::optional<std::size_t> index, SelectMode mode = SelectMode::replace);
+
+    // Select the first entry now, or after the initial directory load finishes.
+    void select_first();
 
     // A click with mode at index: as set_cursor, except that a plain click on an entry selected
     // with others keeps them selected until release_press(), so the press can drag them all.
@@ -369,8 +372,9 @@ private:
 
     std::string cursor_name_;                  // empty: no cursor
     std::optional<std::size_t> cursor_index_;  // nullopt while pending
-    bool cursor_expected_{false};              // pending on an entry rummage made
-    bool press_pending_{false};                // release_press() selects the cursor's alone
+    bool select_first_pending_{false};
+    bool cursor_expected_{false};  // pending on an entry rummage made
+    bool press_pending_{false};    // release_press() selects the cursor's alone
     Reveal reveal_{Reveal::none};
     std::unordered_set<std::string> selected_;
     std::uint64_t selection_revision_{0};

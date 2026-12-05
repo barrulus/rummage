@@ -535,8 +535,17 @@ void Browser::execute_command(const core::CommandInvocation& invocation, Clock::
         select_tab(static_cast<std::size_t>(argument<std::int64_t>(invocation, "index", 1) - 1));
     } else if (invocation.command == "enter_directory") {
         if (argument<bool>(invocation, "hovered")) {
-            if (const auto folder = current_folder(); folder && folder->cursor_entry())
-                open(folder->path_of(*folder->cursor_entry()));
+            if (const auto folder = current_folder(); folder && folder->cursor_entry()) {
+                if (keep_parent_column_ && pane().mode == Mode::columns) {
+                    // The hovered folder can differ from persistent selection marks.
+                    // Select it to unfold the child within the existing column tree.
+                    folder->end_visual();
+                    folder->set_cursor(folder->cursor(), SelectMode::replace);
+                    pane().columns.enter_directory();
+                } else {
+                    open(folder->path_of(*folder->cursor_entry()));
+                }
+            }
             return;
         }
         switch (pane().mode) {

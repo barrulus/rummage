@@ -1252,6 +1252,7 @@ int main(int argc, char** argv) {
                     columns->set_keyboard_config(fresh.keyboard);
                     columns->status_bar().set_text_size(fresh.status_bar.text_size);
                     columns->set_preview_in_sidebar(fresh.appearance.preview_position == "sidebar");
+                    columns->set_keep_parent_column(fresh.appearance.keep_parent_column);
                     if (fresh.sidebar != sidebar_config) {
                         columns->set_sidebar_config(fresh.sidebar);
                         sidebar_config = fresh.sidebar;
@@ -1350,6 +1351,7 @@ int main(int argc, char** argv) {
                 columns->set_reduced_motion(portal->appearance().reduced_motion);
                 columns->status_bar().set_text_size(config.status_bar.text_size);
                 columns->set_preview_in_sidebar(config.appearance.preview_position == "sidebar");
+                columns->set_keep_parent_column(config.appearance.keep_parent_column);
                 columns->set_context_menu(config.context_menu);
                 action_handoff = std::make_unique<platform::ActionHandoff>(
                     loop, platform::Environment::from_environment(),

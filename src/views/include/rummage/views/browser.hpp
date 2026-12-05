@@ -355,6 +355,11 @@ public:
     bool restore_session(const State& state);
     void toggle_split();
 
+    void set_keep_parent_column(bool enabled) {
+        keep_parent_column_ = enabled;
+        redraw_();
+    }
+
     void set_preview_in_sidebar(bool enabled) {
         preview_in_sidebar_ = enabled;
         redraw_();
@@ -1292,6 +1297,7 @@ private:
     bool panes_enabled_{true};
     float split_ratio_{0.5F};
     ui::Rect split_bounds_{}, divider_{};
+    bool keep_parent_column_{false};
     bool preview_in_sidebar_{false}, preview_below_places_{false}, resizing_sidebar_preview_{false};
     float sidebar_preview_ratio_{0.55F};
     ui::Rect sidebar_preview_divider_{}, sidebar_bounds_{};

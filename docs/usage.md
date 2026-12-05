@@ -590,6 +590,18 @@ changes only Rummage's saved sidebar order.
 It is also available from the background menu and command palette. **Copy Location** continues
 to copy selected paths, and **Copy Name** continues to copy filenames.
 
+### Keep the parent column visible
+
+Enable **Settings → Appearance → Layout → Keep parent column visible** to keep
+the existing parent column beside the current folder when entering directories
+with Right, Enter or `l` in a keyboard preset. The option also applies to mouse
+navigation and keeps the parent above the current folder in vertical Columns.
+The current folder takes priority in narrow panes; remaining space shows the
+parent, then the next column or preview. This is off by default.
+
+Go To and other explicit location jumps still start at their destination; this
+option does not add ancestors or change the column root.
+
 ### Refocus the column hierarchy
 
 In Columns, choose **Make Focused Folder Column Root** from the View menu or

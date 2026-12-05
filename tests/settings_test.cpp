@@ -1610,3 +1610,20 @@ TEST_CASE("settings: dropdown ownership resolves remapped menu navigation and ac
     REQUIRE(settle(f.loop, [&] { return !f.dialog.busy(); }));
     CHECK(core::load_config(f.path).config.appearance.color_scheme == "light");
 }
+
+TEST_CASE("settings: parent column visibility persists and resets") {
+    Fixture f;
+    f.open();
+    f.focus("Keep parent column visible");
+    f.dialog.key({.keysym = XKB_KEY_space, .text = {}});
+    REQUIRE(settle(f.loop, [&] { return !f.dialog.busy(); }));
+    REQUIRE_MESSAGE(f.dialog.error().empty(), f.dialog.error());
+    CHECK(core::load_config(f.path).config.appearance.keep_parent_column);
+    CHECK(f.applied == 1);
+    f.dialog.close();
+    f.open();
+    CHECK(core::load_config(f.path).config.appearance.keep_parent_column);
+    REQUIRE(f.dialog.reset_setting("appearance", "keep_parent_column"));
+    REQUIRE(settle(f.loop, [&] { return !f.dialog.busy(); }));
+    CHECK_FALSE(core::load_config(f.path).config.appearance.keep_parent_column);
+}

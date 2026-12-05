@@ -160,6 +160,14 @@ void ColumnView::open(const std::filesystem::path& directory) {
     redraw_();
 }
 
+void ColumnView::set_keep_parent_column(bool keep) {
+    if (keep_parent_column_ == keep)
+        return;
+    keep_parent_column_ = keep;
+    reveal_focus_ = true;
+    redraw_();
+}
+
 void ColumnView::set_vertical(bool vertical) {
     if (vertical_ == vertical)
         return;
@@ -409,7 +417,7 @@ void ColumnView::go_right() {
     focus_on(focus_ + 1);
     Folder& next = columns_[focus_].column->folder();
     if (!next.cursor() && !next.cursor_pending()) {
-        next.set_cursor(0);
+        next.select_first();
     }
 }
 
@@ -573,6 +581,7 @@ void ColumnView::update_hover() {
 
 void ColumnView::draw(ui::Renderer& renderer, const ui::Rect& bounds, const theme::Palette& palette,
                       ui::IconSet& icons, Clock::time_point now) {
+    const float previous_extent = vertical_ ? area_.height : area_.width;
     area_ = bounds;
     std::vector<std::pair<std::shared_ptr<Folder>, RowRange>> visible_collections;
 
@@ -585,6 +594,8 @@ void ColumnView::draw(ui::Renderer& renderer, const ui::Rect& bounds, const them
         }
     }
     const float extent = vertical_ ? area_.height : area_.width;
+    if (keep_parent_column_ && extent != previous_extent)
+        reveal_focus_ = true;
     layout();
     scroller_.set_extent(content_width(), extent);
     if (shift_ != 0.0F) {
@@ -603,6 +614,14 @@ void ColumnView::draw(ui::Renderer& renderer, const ui::Rect& bounds, const them
             to = right - extent;
         }
         to = std::min(to, left);
+        if (keep_parent_column_ && focus_ > 0) {
+            // Keep the current column usable first, then its parent, then the preview.
+            // Narrow panes can show only part of the parent; never hide the current folder
+            // to make room for it. This also applies to vertically stacked columns.
+            const float parent = columns_[focus_ - 1].x;
+            const float current_end = left + columns_[focus_].width;
+            to = std::min(to, std::max(parent, current_end - extent));
+        }
         if (to != from) {
             scroller_.glide_to(to, now);
         }

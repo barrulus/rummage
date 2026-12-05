@@ -91,6 +91,7 @@ public:
     // until an explicit location/history navigation opens another column tree.
     void reset_root();
     void set_vertical(bool vertical);
+    void set_keep_parent_column(bool keep);
 
     [[nodiscard]] bool vertical() const { return vertical_; }
 
@@ -197,6 +198,7 @@ public:
 
 private:
     bool vertical_{false};
+    bool keep_parent_column_{false};
     bool wrap_navigation_{false};
     bool show_extensions_{true};
     bool show_thumbnails_{true};

@@ -231,6 +231,7 @@ void check_defaults(const Config& config) {
     CHECK(config.status_bar.text_size == defaults.status_bar.text_size);
     CHECK(config.appearance.background_opacity == defaults.appearance.background_opacity);
     CHECK(config.appearance.transparent_settings == defaults.appearance.transparent_settings);
+    CHECK(config.appearance.keep_parent_column == defaults.appearance.keep_parent_column);
     CHECK(config.appearance.palette_source == defaults.appearance.palette_source);
     CHECK(config.appearance.color_scheme == defaults.appearance.color_scheme);
     CHECK(config.font.family == defaults.font.family);
@@ -928,4 +929,18 @@ commands = [
     for (unsigned i = 0; i < 17; ++i)
         long_chain += "{command='copy'},";
     CHECK_FALSE(parse_chain(long_chain + "]").bindings_valid);
+}
+
+TEST_CASE("config: keeping the parent column is opt-in and requires a boolean") {
+    CHECK_FALSE(parse("").config.appearance.keep_parent_column);
+    for (const auto* value : {"true", "false"}) {
+        const auto result = parse(std::string{"[appearance]\nkeep_parent_column = "} + value);
+        CHECK(result.problems.empty());
+        CHECK(result.config.appearance.keep_parent_column == (std::string_view{value} == "true"));
+    }
+    for (const auto* value : {"1", "'true'", "[]"}) {
+        const auto result = parse(std::string{"[appearance]\nkeep_parent_column = "} + value);
+        CHECK_FALSE(result.validation_errors.empty());
+        CHECK_FALSE(result.config.appearance.keep_parent_column);
+    }
 }
