@@ -970,11 +970,6 @@ TEST_CASE("column view: optional parent visibility follows keyboard entry and pa
         down = XKB_KEY_j;
         enter = XKB_KEY_l;
     }
-    SUBCASE("yazi l") {
-        config.keyboard.preset = "yazi";
-        down = XKB_KEY_j;
-        enter = XKB_KEY_l;
-    }
     REQUIRE(rummage::views::configure_keymap(config).empty());
     f.browser.set_keyboard_config(config.keyboard);
     bool vertical = false;
@@ -1052,4 +1047,47 @@ TEST_CASE("column view: optional parent visibility follows keyboard entry and pa
     REQUIRE(f.view.column_count() == 1);
     CHECK(f.view.column(0).path() == f.root / "gamma");
     CHECK(f.view.focus() == 0);
+}
+
+TEST_CASE("column view: Yazi entry retains its parent only when enabled") {
+    struct ResetKeymap {
+        ~ResetKeymap() { (void)rummage::views::configure_keymap({}); }
+    } reset_keymap;
+
+    rummage::core::Config config;
+    config.keyboard.preset = "yazi";
+    REQUIRE(rummage::views::configure_keymap(config).empty());
+    for (const bool keep : {false, true}) {
+        CAPTURE(keep);
+        Fixture f;
+        f.browser.set_keyboard_config(config.keyboard);
+        f.browser.set_keep_parent_column(keep);
+        f.view.open(f.root);
+        REQUIRE(f.settle());
+        f.press(XKB_KEY_j);
+        REQUIRE(f.settle());
+        const auto parent = f.view.focused_folder();
+        SUBCASE("ordinary cursor") {}
+        SUBCASE("hovered directory with other marks") {
+            parent->select_all(true);
+            REQUIRE(parent->selected_count() == 3);
+        }
+        f.press(XKB_KEY_l);
+        REQUIRE(f.settle());
+        CHECK(f.view.focused_folder()->path() == f.root / "alpha");
+        if (keep) {
+            REQUIRE(f.view.focus() == 1);
+            CHECK(f.view.column(0).shared_folder() == parent);
+            CHECK(cursor_name(f.view.column(1)) == "beta");
+            f.press(XKB_KEY_l);
+            REQUIRE(f.settle());
+            CHECK(f.view.focus() == 2);
+            CHECK(f.view.focused_folder()->path() == f.root / "alpha" / "beta");
+            CHECK(cursor_name(*f.view.focused_folder()) == "photo.jpg");
+        } else {
+            CHECK(f.view.focus() == 0);
+            CHECK(f.view.column_count() == 1);
+            CHECK_FALSE(f.view.focused_folder()->cursor());
+        }
+    }
 }
