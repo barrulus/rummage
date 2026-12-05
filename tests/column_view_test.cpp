@@ -19,6 +19,7 @@
 #include "rummage/thumbs/cache.hpp"
 #include "rummage/ui/offscreen.hpp"
 #include "rummage/views/browser.hpp"
+#include "rummage/views/keymap.hpp"
 #include "temp_dir.hpp"
 
 using rummage::core::EventLoop;
@@ -950,4 +951,105 @@ TEST_CASE("column view: adopting a folder applies the initial empty filter") {
     columns.show(folder);
     REQUIRE(run_until(f.loop, [&] { return !columns.loading(); }));
     CHECK(folder->entries().size() == 3);
+}
+
+TEST_CASE("column view: optional parent visibility follows keyboard entry and pane size") {
+    Fixture f;
+
+    struct ResetKeymap {
+        ~ResetKeymap() { (void)rummage::views::configure_keymap({}); }
+    } reset_keymap;
+
+    rummage::core::Config config;
+    xkb_keysym_t down = XKB_KEY_Down;
+    xkb_keysym_t enter = XKB_KEY_Right;
+    SUBCASE("desktop arrows") {}
+    SUBCASE("desktop Enter") { enter = XKB_KEY_Return; }
+    SUBCASE("vim l") {
+        config.keyboard.vim = true;
+        down = XKB_KEY_j;
+        enter = XKB_KEY_l;
+    }
+    SUBCASE("yazi l") {
+        config.keyboard.preset = "yazi";
+        down = XKB_KEY_j;
+        enter = XKB_KEY_l;
+    }
+    REQUIRE(rummage::views::configure_keymap(config).empty());
+    f.browser.set_keyboard_config(config.keyboard);
+    bool vertical = false;
+    SUBCASE("horizontal") {}
+    SUBCASE("vertical") { vertical = true; }
+    f.view.set_vertical(vertical);
+    rummage::ui::Offscreen surface{780, 780};
+    rummage::ui::FontSystem fonts;
+    rummage::ui::Renderer renderer{fonts};
+    rummage::ui::IconSet icons{fonts};
+    auto now = ColumnView::Clock::now();
+    float extent = 520;
+    const auto draw = [&] {
+        const rummage::ui::Rect bounds =
+            vertical ? rummage::ui::Rect{0, 0, 780, extent} : rummage::ui::Rect{0, 0, extent, 780};
+        // Advance real scroll animations to completion without wall-clock sleeps.
+        for (int frame = 0; frame < 2; ++frame) {
+            now += 1s;
+            renderer.begin_frame(780, 780, 1, {});
+            f.view.draw(renderer, bounds, rummage::theme::Palette{}, icons, now);
+            renderer.end_frame();
+        }
+    };
+    f.view.open(f.root);
+    REQUIRE(f.settle());
+    f.press(down);  // alpha opens as a preview
+    REQUIRE(f.settle());
+    draw();
+    f.press(enter);  // alpha becomes current; beta is selected immediately
+    REQUIRE(f.settle());
+    REQUIRE(f.view.focus() == 1);
+    CHECK(cursor_name(f.view.column(1)) == "beta");
+    draw();
+    CHECK(f.view.scroll_offset() == doctest::Approx(260));
+    f.view.set_keep_parent_column(true);  // live toggle reveals the existing parent
+    draw();
+    CHECK(f.view.scroll_offset() == doctest::Approx(0));
+    CHECK(f.view.column(0).path() == f.root);
+    f.view.set_keep_parent_column(false);
+    draw();
+    CHECK(f.view.scroll_offset() == doctest::Approx(260));
+    f.view.set_keep_parent_column(true);
+    draw();
+    f.press(enter);  // beta becomes current; the parent now is alpha
+    REQUIRE(f.settle());
+    REQUIRE(f.view.focus() == 2);
+    CHECK(cursor_name(f.view.column(2)) == "photo.jpg");
+    draw();
+    CHECK(f.view.scroll_offset() == doctest::Approx(260));
+    extent = 390;  // current column stays fully visible, with part of its parent
+    draw();
+    CHECK(f.view.scroll_offset() == doctest::Approx(390));
+    extent = 140;  // never hide the current column to retain a parent
+    draw();
+    CHECK(f.view.scroll_offset() == doctest::Approx(520));
+    extent = 780;
+    draw();
+    CHECK(f.view.scroll_offset() <= 260);
+    extent = 520;
+    draw();
+    CHECK(f.view.scroll_offset() == doctest::Approx(260));
+    f.press(vertical ? XKB_KEY_Left : XKB_KEY_BackSpace);
+    REQUIRE(f.settle());
+    REQUIRE(f.view.focus() == 1);
+    draw();
+    CHECK(f.view.scroll_offset() == doctest::Approx(0));
+    f.view.reset_root();
+    draw();
+    CHECK(f.view.column(0).path() == f.root / "alpha");
+    CHECK(f.view.focus() == 0);
+    CHECK(f.view.scroll_offset() == doctest::Approx(0));
+    f.browser.open(f.root / "gamma");  // explicit jumps keep their destination as root
+    REQUIRE(f.settle());
+    draw();
+    REQUIRE(f.view.column_count() == 1);
+    CHECK(f.view.column(0).path() == f.root / "gamma");
+    CHECK(f.view.focus() == 0);
 }

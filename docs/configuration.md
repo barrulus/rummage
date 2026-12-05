@@ -189,6 +189,7 @@ recording and examples of parameterized movement.
 | `keyboard.wrap` | `false` | Wrap single-step file navigation at list/grid boundaries; live |
 | `appearance.palette_source` | `"auto"` | `"auto"` (file → desktop → built-in), `"desktop"`, `"file"`, `"builtin"`, or `"kde"` (active kdeglobals colours); unavailable explicit sources fall back to built-in; live |
 | `appearance.color_scheme` | `"system"` | `"system"` (follow selected source), `"light"`, or `"dark"`; independent of source; live |
+| `appearance.keep_parent_column` | `false` | Prefer the existing parent column over the next column or preview when scrolling Columns; live |
 | `appearance.preview_position` | `"right"` | `"right"` or `"sidebar"` (below Places); live |
 | `appearance.transparent_settings` | `false` | Settings follows background opacity; applies immediately |
 | `appearance.background_opacity` | `1.0` | Number from 0 to 1; background only |

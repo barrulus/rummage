@@ -286,6 +286,9 @@ void SettingsDialog::populate(const core::ConfigResult& loaded) {
     add(1, "Layout", "appearance", "preview_position", "Preview placement",
         "Position of the docked preview", config.appearance.preview_position, false,
         {"right", "sidebar"});
+    add(1, "Layout", "appearance", "keep_parent_column", i18n::mark("Keep parent column visible"),
+        i18n::mark("Prefer the parent folder over the next column when space is limited"),
+        config.appearance.keep_parent_column ? "true" : "false", true, {"true", "false"});
     add(1, "Layout", "sidebar", "expand_folders", i18n::mark("Expandable sidebar folders"),
         i18n::mark("Expand folders in Places, Bookmarks and devices"),
         config.sidebar.expand_folders ? "true" : "false", true, {"true", "false"});

@@ -63,6 +63,9 @@ color_scheme = "system"
 # "right" keeps the current preview location; "sidebar" puts it below Places.
 # With the sidebar hidden or the window too short, preview falls back to the right.
 preview_position = "right"
+# Keep the existing parent column in view when entering folders in Columns.
+# The current folder takes priority if the pane cannot fit both columns.
+keep_parent_column = false
 
 [animations]
 # Motion effects, applied live. System reduced motion also suppresses persistent effects.

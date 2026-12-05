@@ -4568,6 +4568,7 @@ void Browser::draw_view(ui::Renderer& renderer, const ui::Rect& bounds,
     pane().grid.set_gallery(gallery_);
     pane().details.set_show_thumbnails(show_thumbnails_);
     pane().columns.set_vertical(vertical_columns_);
+    pane().columns.set_keep_parent_column(keep_parent_column_);
     pane().columns.set_show_extensions(show_extensions_);
     pane().grid.set_show_extensions(show_extensions_);
     pane().details.set_show_extensions(show_extensions_);

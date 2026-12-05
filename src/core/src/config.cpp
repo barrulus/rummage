@@ -721,7 +721,11 @@ void read_document(const toml::table& root, Reader& reader, ConfigResult& result
         } else if (key.str() == "appearance") {
             reader.read_section(
                 node, "appearance",
-                {{"transparent_settings",
+                {{"keep_parent_column",
+                  [&](const toml::node& value, const std::string& path) {
+                      reader.read_bool(value, path, config.appearance.keep_parent_column);
+                  }},
+                 {"transparent_settings",
                   [&](const toml::node& value, const std::string& path) {
                       reader.read_bool(value, path, config.appearance.transparent_settings);
                   }},
