@@ -463,6 +463,10 @@ void Folder::on_change(const fs::ModelChange& change) {
             std::erase_if(visual_baseline_,
                           [&](const auto& key) { return !present.contains(key); });
     }
+    if (select_first_pending_ && final_listing) {
+        set_cursor(0);
+        return;
+    }
     if (had_cursor || had_selection) {
         selection_changed(false);  // Metadata/scan updates do not replay selection feedback.
     } else {
@@ -470,7 +474,13 @@ void Folder::on_change(const fs::ModelChange& change) {
     }
 }
 
+void Folder::select_first() {
+    set_cursor(0);
+    select_first_pending_ = loading() && entries().empty();
+}
+
 void Folder::set_cursor(std::optional<std::size_t> index, SelectMode mode) {
+    select_first_pending_ = false;
     cursor_expected_ = false;
     const std::vector<fs::Entry>& list = entries();
     if (!index || list.empty()) {
@@ -615,6 +625,7 @@ void Folder::expect_names(const std::vector<std::string>& names) {
 }
 
 void Folder::select_name(std::string name) {
+    select_first_pending_ = false;
     end_visual();
     if (!shows_hidden() &&
         hidden_name(is_search() ? std::filesystem::path{name}.filename().string() : name)) {

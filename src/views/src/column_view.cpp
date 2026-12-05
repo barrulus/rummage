@@ -417,7 +417,7 @@ void ColumnView::go_right() {
     focus_on(focus_ + 1);
     Folder& next = columns_[focus_].column->folder();
     if (!next.cursor() && !next.cursor_pending()) {
-        next.set_cursor(0);
+        next.select_first();
     }
 }
 

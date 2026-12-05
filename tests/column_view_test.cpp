@@ -1091,3 +1091,24 @@ TEST_CASE("column view: Yazi entry retains its parent only when enabled") {
         }
     }
 }
+
+TEST_CASE("column view: entry before loading selects the first item unless navigation cancels it") {
+    Fixture f;
+    f.view.open(f.root);
+    REQUIRE(f.settle());
+    bool cancel = false;
+    bool empty = false;
+    SUBCASE("select after loading") {}
+    SUBCASE("return before loading") { cancel = true; }
+    SUBCASE("empty directory") { empty = true; }
+    f.view.column(0).folder().select_name(empty ? "gamma" : "alpha");
+    REQUIRE(f.view.column(1).folder().loading());
+    REQUIRE(f.view.enter_directory());
+    CHECK(f.view.column(1).folder().cursor_pending());
+    if (cancel)
+        REQUIRE(f.view.parent_directory());
+    REQUIRE(f.settle());
+    CHECK_FALSE(f.view.column(1).folder().cursor_pending());
+    CHECK(cursor_name(f.view.column(1)) == (cancel || empty ? "" : "beta"));
+    CHECK(f.view.focus() == (cancel ? 0 : 1));
+}
