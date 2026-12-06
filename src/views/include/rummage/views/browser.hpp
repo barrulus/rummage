@@ -30,12 +30,12 @@
 #include "rummage/ui/seat.hpp"
 #include "rummage/views/batch_rename_dialog.hpp"
 #include "rummage/views/breadcrumb.hpp"
+#include "rummage/views/clipboard_marks.hpp"
 #include "rummage/views/column_view.hpp"
 #include "rummage/views/command_palette.hpp"
 #include "rummage/views/confirm_dialog.hpp"
 #include "rummage/views/conflict_dialog.hpp"
 #include "rummage/views/context_menu.hpp"
-#include "rummage/views/cut_marks.hpp"
 #include "rummage/views/details_view.hpp"
 #include "rummage/views/drop_mark.hpp"
 #include "rummage/views/error_dialog.hpp"
@@ -919,7 +919,9 @@ public:
 
     [[nodiscard]] ConflictDialog& conflict_dialog() noexcept { return conflict_; }
 
-    [[nodiscard]] const CutMarks& cut_marks() const noexcept { return cut_marks_; }
+    [[nodiscard]] const ClipboardMarks& clipboard_marks() const noexcept {
+        return clipboard_marks_;
+    }
 
     [[nodiscard]] std::size_t transfers_pending() const noexcept { return transfers_.pending(); }
 
@@ -1528,7 +1530,7 @@ private:
     core::CancelToken bookmark_icons_job_;
     fs::DirectoryModel trash_model_;  // every trash, for the sidebar's icon
     bool trash_full_{false};
-    CutMarks cut_marks_;
+    ClipboardMarks clipboard_marks_;
     std::optional<fs::Resolution> for_the_rest_;
     // A folder merge for the rest never authorizes replacing files met inside it.
     bool for_the_rest_folder_{false};

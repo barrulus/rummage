@@ -334,7 +334,9 @@ void GridView::draw(ui::Renderer& renderer, const ui::Rect& bounds, const theme:
                 ui::Rect{x + kCellInset, y + kCellInset, cell_width_ - 2.0F * kCellInset,
                          height - 2.0F * kCellInset},
                 area_, cursor == i, folder_->is_selected(entry.key()));
-            const bool cut = cut_ != nullptr && cut_->holds(folder_->path(), entry);
+            const auto operation = clipboard_marks_
+                                       ? clipboard_marks_->operation(folder_->path(), entry)
+                                       : ClipboardOperation::none;
             const ItemStyle style =
                 item_style(palette, entry,
                            {.selected = folder_->is_selected(entry.key()),
@@ -342,7 +344,7 @@ void GridView::draw(ui::Renderer& renderer, const ui::Rect& bounds, const theme:
                             .ring = cursor_ring,
                             .focused = true,
                             .hovered = hovered_ == i,
-                            .cut = cut,
+                            .operation = operation,
                             .drop = drop_ != nullptr && drop_->holds(folder_->path(), entry)});
             if (style.fill || style.ring) {
                 renderer.draw_box({x + kCellInset, y + kCellInset,
@@ -375,7 +377,8 @@ void GridView::draw(ui::Renderer& renderer, const ui::Rect& bounds, const theme:
             draw_entry_icon(
                 renderer, icons, palette, *folder_, entry, style,
                 show_thumbnails_ ? thumbnails_ : nullptr,
-                {x + ((cell_width_ - item_icon) / 2.0F), y + kIconTop, item_icon, item_icon}, cut,
+                {x + ((cell_width_ - item_icon) / 2.0F), y + kIconTop, item_icon, item_icon},
+                operation == ClipboardOperation::cut,
                 cursor == i ? &motion_bounds_.visual : nullptr);
             draw_entry_status(
                 renderer, palette, entry,

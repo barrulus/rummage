@@ -164,7 +164,7 @@ Pane& Browser::add_pane(std::size_t at) {
         view.set_edit_slot(&editor_.slot());
         view.set_menu_handler([this](float x, float y) { open_menu(x, y, false); });
         view.set_drop_mark(&drop_mark_);
-        view.set_cut_marks(&cut_marks_);
+        view.set_clipboard_marks(&clipboard_marks_);
     };
     wire(added.columns);
     wire(added.grid);
@@ -528,11 +528,9 @@ void Browser::take_selection(bool cut) {
     }
     const std::size_t count = names.size();
     clipboard_ = {.directory = folder->path(), .names = std::move(names), .cut = cut};
-    cut_marks_ = {};
-    if (cut) {
-        cut_marks_ = {.directory = clipboard_.directory,
-                      .names = {clipboard_.names.begin(), clipboard_.names.end()}};
-    }
+    clipboard_marks_ = {.directory = clipboard_.directory,
+                        .names = {clipboard_.names.begin(), clipboard_.names.end()},
+                        .cut = cut};
     if (folder->is_archive()) {
         // Claim the clipboard without advertising virtual members as on-disk file URIs.
         if (system_.offer)
@@ -575,7 +573,7 @@ void Browser::take_selection(bool cut) {
 void Browser::copy_text(std::string text, std::string message) {
     // Text replaces the file clipboard; a later paste can create a text file.
     clipboard_ = {};
-    cut_marks_ = {};
+    clipboard_marks_ = {};
     if (message.empty()) {
         const auto lines = static_cast<std::size_t>(std::ranges::count(text, '\n')) + 1;
         message = lines == 1 ? i18n::trn("Copied {} character", "Copied {} characters",
@@ -681,7 +679,7 @@ void Browser::paste() {
         transfer_paths(folder->path(), paths, cut, std::nullopt);
         if (cut) {
             clipboard_ = {};
-            cut_marks_ = {};
+            clipboard_marks_ = {};
             if (system_.clear)
                 system_.clear();
         }
@@ -700,7 +698,7 @@ void Browser::paste() {
            open_batch(Purpose::user, cut ? FileOperation::Kind::move : FileOperation::Kind::copy));
     if (cut) {
         clipboard_ = {};  // moved once: there is nothing left to move
-        cut_marks_ = {};
+        clipboard_marks_ = {};
         if (system_.clear) {
             system_.clear();
         }
@@ -1040,8 +1038,8 @@ bool Browser::text_field_key(const ui::KeyEvent& event) {
 
 void Browser::clipboard_lost() {
     clipboard_ = {};
-    if (!cut_marks_.names.empty()) {
-        cut_marks_ = {};
+    if (!clipboard_marks_.empty()) {
+        clipboard_marks_ = {};
         redraw_();
     }
 }

@@ -310,6 +310,10 @@ including an empty set; Space clamps at the last entry. Ctrl+A and Ctrl+R use th
 selection. Escape clears marks; a normal mouse selection restores ordinary desktop selection.
 The Desktop preset retains Space for Quick Look and its existing selection behaviour.
 
+In both presets, copied files use a distinct colour from files cut for moving,
+independently of selection marks. See [Copy, move and conflicts](file-operations.md#copy-move-and-conflicts)
+for the colours and when clipboard marks clear.
+
 Visual mode keeps a stable selection baseline while moving. Reversing direction restores the
 baseline outside the current range. Escape or V finishes the range and keeps the result;
 a later range builds on those marks. A second Escape clears them. Directory, pane and tab changes

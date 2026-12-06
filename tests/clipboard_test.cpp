@@ -238,10 +238,10 @@ TEST_CASE("clipboard: Ctrl+C and Ctrl+X offer the files to other programs") {
     // Another program copies: what rummage took is forgotten, the cut marks go.
     f.show(f.root / "photos", "P2.ORF");
     CHECK(f.press(key(XKB_KEY_x, {.ctrl = true})));
-    CHECK_FALSE(f.browser.cut_marks().names.empty());
+    CHECK_FALSE(f.browser.clipboard_marks().names.empty());
     f.clipboard.copy_from_elsewhere({{"text/plain", "hello"}});
     f.browser.clipboard_lost();
-    CHECK(f.browser.cut_marks().names.empty());
+    CHECK(f.browser.clipboard_marks().names.empty());
     f.show(f.root / "album", "");
     CHECK(f.press(key(XKB_KEY_v, {.ctrl = true})));
     REQUIRE(f.settle());
@@ -469,7 +469,7 @@ TEST_CASE("clipboard: Ctrl+C and Ctrl+X in a name's field copy and cut its selec
     Fixture f;
     f.show(f.root / "photos", "P2.ORF");
     CHECK(f.press(key(XKB_KEY_x, {.ctrl = true})));
-    REQUIRE_FALSE(f.browser.cut_marks().names.empty());
+    REQUIRE_FALSE(f.browser.clipboard_marks().names.empty());
     CHECK(f.press(key(XKB_KEY_F2)));
     const rummage::ui::TextField& field = f.browser.name_editor().field();
 
@@ -480,7 +480,7 @@ TEST_CASE("clipboard: Ctrl+C and Ctrl+X in a name's field copy and cut its selec
     CHECK(f.clipboard.data("UTF8_STRING") == "P2");
     CHECK(f.clipboard.data("text/plain") == "P2");
     CHECK(f.clipboard.data(views::kGnomeFiles).empty());
-    CHECK(f.browser.cut_marks().names.empty());
+    CHECK(f.browser.clipboard_marks().names.empty());
     CHECK(f.browser.status_bar().message() == "Copied 2 characters");
     CHECK(field.text() == "P2.ORF");
 
@@ -552,7 +552,7 @@ TEST_CASE("clipboard: location and name dialogs copy and cut text without taking
     CHECK(f.press(key(XKB_KEY_a, {.ctrl = true})));
     CHECK(f.press(key(XKB_KEY_c, {.ctrl = true})));
     CHECK(f.clipboard.data(views::kText) == "archive.zip");
-    CHECK(f.browser.cut_marks().names.empty());
+    CHECK(f.browser.clipboard_marks().names.empty());
 }
 
 TEST_CASE("clipboard: copying a selection ignores an unselected focused file") {
@@ -627,4 +627,45 @@ TEST_CASE("clipboard content: web shortcuts accept one HTTP URL without injected
                              "https://example.com/\nIconFile=evil", "https://a\nhttps://b",
                              "https://example.com/space here", "https://example.com/\rX"})
         CHECK_FALSE(views::dropped_web_url(input));
+}
+
+TEST_CASE("clipboard: copied marks clear on ownership loss and Escape clears the offer") {
+    Fixture f;
+    f.show(f.root / "photos", "P1.ORF");
+    REQUIRE(f.press(key(XKB_KEY_c, {.ctrl = true})));
+    REQUIRE_FALSE(f.browser.clipboard_marks().empty());
+    f.clipboard.copy_from_elsewhere({{"text/plain", "elsewhere"}});
+    f.browser.clipboard_lost();
+    CHECK(f.browser.clipboard_marks().empty());
+    REQUIRE(f.press(key(XKB_KEY_c, {.ctrl = true})));
+    REQUIRE(f.press(key(XKB_KEY_Escape)));
+    CHECK(f.browser.clipboard_marks().empty());
+    CHECK_FALSE(f.clipboard.ours);
+    CHECK(f.clipboard.formats.empty());
+}
+
+TEST_CASE(
+    "clipboard: marks identify sources across collections without confusing duplicate names") {
+    using views::ClipboardMarks;
+    using views::ClipboardOperation;
+    rummage::fs::Entry entry;
+    entry.name = "photo.jpg";
+    const ClipboardMarks regular{.directory = "/photos", .names = {"photo.jpg"}, .cut = false};
+    CHECK(regular.operation("/photos", entry) == ClipboardOperation::copy);
+    CHECK(regular.operation("/other", entry) == ClipboardOperation::none);
+    entry.identity = "photo:42";
+    entry.location = "/photos/photo.jpg";
+    CHECK(regular.operation("/search", entry) == ClipboardOperation::copy);
+    const ClipboardMarks collected{.directory = {},
+                                   .names = {},
+                                   .cut = true,
+                                   .paths = {"/photos/photo.jpg", "/other/second.jpg"}};
+    CHECK(collected.operation("/recent", entry) == ClipboardOperation::cut);
+    entry.location = "/other/photo.jpg";
+    CHECK(collected.operation("/recent", entry) == ClipboardOperation::none);
+    entry.location.clear();
+    entry.identity.clear();
+    CHECK(collected.operation("/photos", entry) == ClipboardOperation::cut);
+    CHECK(collected.operation("/other", entry) == ClipboardOperation::none);
+    CHECK(ClipboardMarks{}.operation("/photos", entry) == ClipboardOperation::none);
 }

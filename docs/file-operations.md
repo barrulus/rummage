@@ -188,7 +188,15 @@ unavailable in Trash, archives and file pickers.
 ![A copy operation reporting progress in the status bar of the dark file browser](images/rummage-dark-transfer.webp)
 
 **Ctrl+C / Ctrl+X** copies/cuts the selection; **Ctrl+V** pastes into the current
-folder. Cut entries fade until pasted or cancelled with Escape. File-manager
+folder. In both Desktop and Yazi keyboard presets, clipboard sources change colour
+in Columns, Grid and Details: copy uses the theme's tertiary colour (green by
+default), while cut/move uses its error colour (red by default). These marks stay
+with the sources when the selection changes or you return to their folder;
+unselected sources use a quieter tint. Cut icons and thumbnails also fade.
+Copy marks remain after pasting so you can paste again; cut marks clear when the
+move is submitted. Escape cancels the pending clipboard operation (after finishing
+an active visual range); Yazi's Shift+Y / Shift+X also cancels it. Replacing the
+clipboard clears the old marks. File-manager
 clipboard formats allow exchange with other desktop applications; only local
 file paths/URIs are accepted for transfers.
 

@@ -643,8 +643,9 @@ void ColumnView::draw(ui::Renderer& renderer, const ui::Rect& bounds, const them
             vertical_ ? ui::Rect{area_.x, left, std::max(1.0F, area_.width - 12.0F),
                                  std::max(1.0F, slot.width - kVerticalDivider)}
                       : ui::Rect{left, area_.y, slot.width, area_.height};
-        slot.column->draw(renderer, column_bounds, palette, icons, i == focus_, now, edit_, cut_,
-                          drop_, show_extensions_, show_thumbnails_ ? thumbnails_ : nullptr);
+        slot.column->draw(renderer, column_bounds, palette, icons, i == focus_, now, edit_,
+                          clipboard_marks_, drop_, show_extensions_,
+                          show_thumbnails_ ? thumbnails_ : nullptr);
         if (slot.column->folder().is_collection()) {
             visible_collections.emplace_back(
                 slot.column->shared_folder(),
