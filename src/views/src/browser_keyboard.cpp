@@ -274,9 +274,12 @@ bool Browser::binding_key(const ui::KeyEvent& event, Clock::time_point now) {
             redraw_();
             return true;
         }
-        if (!sidebar_.focused() && (!cut_marks_.names.empty() || clipboard_.cut)) {
+        if (!sidebar_.focused() && (!clipboard_marks_.empty() || clipboard_.cut)) {
             clipboard_ = {};
-            cut_marks_ = {};
+            clipboard_marks_ = {};
+            if (system_.owned && system_.owned() && system_.clear)
+                system_.clear();
+            redraw_();
         }
     }
     // These selection-aware owners interpret text selection before file operations.
@@ -615,7 +618,7 @@ void Browser::execute_command(const core::CommandInvocation& invocation, Clock::
         reveal_link_target();
     } else if (invocation.command == "clear_yank") {
         clipboard_ = {};
-        cut_marks_ = {};
+        clipboard_marks_ = {};
         if (system_.owned && system_.owned() && system_.clear)
             system_.clear();
         redraw_();

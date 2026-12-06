@@ -9,6 +9,7 @@
 #include "rummage/theme/palette.hpp"
 #include "rummage/ui/color.hpp"
 #include "rummage/ui/seat.hpp"
+#include "rummage/views/clipboard_marks.hpp"
 #include "rummage/views/folder.hpp"
 
 namespace rummage::views {
@@ -26,7 +27,7 @@ struct ItemStyle {
     ui::Color text;
 };
 
-// How much of an entry cut with Ctrl+X shows (icon, name, thumbnail).
+// How much of an entry cut with Ctrl+X shows (icon and thumbnail).
 inline constexpr float kCutOpacity = 0.45F;
 
 struct ItemState {
@@ -35,7 +36,7 @@ struct ItemState {
     bool ring{false};  // the cursor needs its own mark
     bool focused{false};
     bool hovered{false};
-    bool cut{false};   // cut with Ctrl+X, not pasted yet: faded
+    ClipboardOperation operation{ClipboardOperation::none};
     bool drop{false};  // a drag over it would drop into it
 };
 
@@ -59,8 +60,22 @@ inline ItemStyle item_style(const theme::Palette& palette, const fs::Entry& entr
     if (entry.is_directory() && !(item.selected && item.focused))
         style.icon =
             theme::readable_foreground(palette.primary, style.fill.value_or(palette.surface));
+    if (item.operation != ClipboardOperation::none) {
+        const bool cut = item.operation == ClipboardOperation::cut;
+        const bool strong = item.selected && item.focused;
+        style.fill = cut ? (strong ? palette.error : palette.error_container)
+                         : (strong ? palette.tertiary : palette.tertiary_container);
+        const auto foreground =
+            cut ? (strong ? palette.on_error : palette.on_error_container)
+                : (strong ? palette.on_tertiary : palette.on_tertiary_container);
+        style.text = theme::readable_foreground(foreground, *style.fill);
+        style.icon = style.text;
+        style.chevron = style.text;
+    }
     if (item.cursor && item.ring && item.focused) {
-        style.ring = item.selected ? palette.on_primary : palette.primary;
+        style.ring = item.operation != ClipboardOperation::none
+                         ? style.text
+                         : (item.selected ? palette.on_primary : palette.primary);
     }
     if (item.drop) {
         style.fill = palette.primary_container;
@@ -69,9 +84,8 @@ inline ItemStyle item_style(const theme::Palette& palette, const fs::Entry& entr
         style.chevron = palette.on_primary_container;
         style.text = palette.on_primary_container;
     }
-    if (item.cut) {
+    if (item.operation == ClipboardOperation::cut) {
         style.icon.a *= kCutOpacity;
-        style.text.a *= kCutOpacity;
     }
     return style;
 }

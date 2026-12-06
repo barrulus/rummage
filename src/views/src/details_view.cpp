@@ -634,6 +634,8 @@ void DetailsView::draw(ui::Renderer& renderer, const ui::Rect& bounds,
             ui::Rect{table_left, y + kRowInset, table_width, size_.row - 2.0F * kRowInset}, rows_,
             cursor == i, owner->is_selected(entry.key()));
         const bool selected = owner->is_selected(entry.key());
+        const auto operation = clipboard_marks_ ? clipboard_marks_->operation(owner->path(), entry)
+                                                : ClipboardOperation::none;
         const ItemStyle style =
             item_style(palette, entry,
                        {.selected = selected,
@@ -641,7 +643,7 @@ void DetailsView::draw(ui::Renderer& renderer, const ui::Rect& bounds,
                         .ring = cursor_ring,
                         .focused = true,
                         .hovered = hovered_ == i,
-                        .cut = cut_ != nullptr && cut_->holds(owner->path(), entry),
+                        .operation = operation,
                         .drop = drop_ != nullptr && drop_->holds(owner->path(), entry)});
         if (style.fill || style.ring) {
             renderer.draw_box(
@@ -651,8 +653,10 @@ void DetailsView::draw(ui::Renderer& renderer, const ui::Rect& bounds,
                  .border_width = style.ring ? 1.5F : 0.0F,
                  .border = style.ring.value_or(kTransparent)});
         }
-        // The details are quieter than the name, except on the strong selection.
-        const ui::Color detail = selected ? style.text : palette.on_surface_variant;
+        // Keep every field readable on selection and clipboard backgrounds.
+        const ui::Color detail = selected || operation != ClipboardOperation::none
+                                     ? style.text
+                                     : palette.on_surface_variant;
         fs::Entry typed = entry;
         typed.mime = owner->mime_of(entry);
 
@@ -674,7 +678,7 @@ void DetailsView::draw(ui::Renderer& renderer, const ui::Rect& bounds,
                 renderer, icons, palette, *owner, entry, style,
                 show_thumbnails_ ? thumbnails_ : nullptr,
                 {name_left, y + ((size_.row - size_.icon) / 2.0F), size_.icon, size_.icon},
-                cut_ != nullptr && cut_->holds(owner->path(), entry),
+                operation == ClipboardOperation::cut,
                 cursor == i ? &motion_bounds_.visual : nullptr);
         if (cursor == i)
             motion_bounds_.visual.clip = motion_bounds_.visual.bounds.intersect(rows_).intersect(

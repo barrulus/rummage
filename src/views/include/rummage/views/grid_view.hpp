@@ -20,7 +20,7 @@
 #include "rummage/ui/scrollbar.hpp"
 #include "rummage/ui/scroller.hpp"
 #include "rummage/ui/seat.hpp"
-#include "rummage/views/cut_marks.hpp"
+#include "rummage/views/clipboard_marks.hpp"
 #include "rummage/views/drop_mark.hpp"
 #include "rummage/views/edit_slot.hpp"
 #include "rummage/views/folder.hpp"
@@ -129,8 +129,8 @@ public:
     // The name being edited, which the view leaves for the editor to draw (the browser's).
     void set_edit_slot(EditSlot* edit) { edit_ = edit; }
 
-    // The entries cut and not pasted yet, drawn faded (the browser's).
-    void set_cut_marks(const CutMarks* cut) { cut_ = cut; }
+    // Clipboard sources and their copy/cut operation (owned by the browser).
+    void set_clipboard_marks(const ClipboardMarks* marks) { clipboard_marks_ = marks; }
 
     // The folder has loaded and its cursor landed (snapshots, tests).
     [[nodiscard]] bool loading() const;
@@ -180,7 +180,7 @@ private:
     std::function<void()> open_;
     std::function<void(float, float)> menu_;
     EditSlot* edit_{nullptr};
-    const CutMarks* cut_{nullptr};
+    const ClipboardMarks* clipboard_marks_{nullptr};
     Thumbnails* thumbnails_;
     bool info_visible_{true};
     InfoPane* info_pane_;

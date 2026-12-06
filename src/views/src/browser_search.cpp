@@ -272,12 +272,8 @@ void Browser::search_action(SearchResults::Action action) {
         case Action::cut: {
             const bool cut = action == Action::cut;
             clipboard_ = {.directory = {}, .names = {}, .cut = cut, .paths = paths};
-            cut_marks_ = {};
-            if (collection && cut) {
-                const auto names = targets(*collection);
-                cut_marks_ = {.directory = collection->path(),
-                              .names = {names.begin(), names.end()}};
-            }
+            clipboard_marks_ = {
+                .directory = {}, .names = {}, .cut = cut, .paths = {paths.begin(), paths.end()}};
             if (system_.offer) {
                 std::vector<SystemClipboard::Format> formats{
                     {std::string{kGnomeFiles}, gnome_copied_files(cut, paths)},

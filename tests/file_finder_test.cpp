@@ -816,6 +816,9 @@ TEST_CASE("search results: promote a live query, select across parents, copy and
     f.browser.picker_folder()->select_all();
     REQUIRE(f.chosen_results().size() == 2);
     f.browser.search_action(rummage::views::SearchResults::Action::copy);
+    for (const auto& entry : f.browser.picker_folder()->entries())
+        CHECK(f.browser.clipboard_marks().operation(f.browser.picker_folder()->path(), entry) ==
+              rummage::views::ClipboardOperation::copy);
     f.browser.search_action(rummage::views::SearchResults::Action::close);
     f.browser.open(f.dir.path / "destination");
     REQUIRE(f.settle());
@@ -823,6 +826,7 @@ TEST_CASE("search results: promote a live query, select across parents, copy and
     REQUIRE(f.settle());
     CHECK(fs::exists(f.dir.path / "destination" / "one.txt"));
     CHECK(fs::exists(f.dir.path / "destination" / "two.txt"));
+    CHECK_FALSE(f.browser.clipboard_marks().empty());
     REQUIRE(f.press(key(XKB_KEY_z, kCtrl)));
     REQUIRE(f.settle());
     CHECK_FALSE(fs::exists(f.dir.path / "destination" / "one.txt"));
@@ -840,11 +844,15 @@ TEST_CASE("search results: cut from different parents, conflict choices and a si
     REQUIRE(f.settle());
     f.browser.picker_folder()->select_all();
     f.browser.search_action(rummage::views::SearchResults::Action::cut);
+    for (const auto& entry : f.browser.picker_folder()->entries())
+        CHECK(f.browser.clipboard_marks().operation(f.browser.picker_folder()->path(), entry) ==
+              rummage::views::ClipboardOperation::cut);
     f.browser.search_action(rummage::views::SearchResults::Action::close);
     f.browser.open(destination);
     REQUIRE(f.settle());
     REQUIRE(f.press(key(XKB_KEY_v, kCtrl)));
     REQUIRE(run_until(f.loop, [&] { return f.browser.conflict_dialog().is_open(); }));
+    CHECK(f.browser.clipboard_marks().empty());
     CHECK(f.press(key(XKB_KEY_Return)));  // keep both
     REQUIRE(f.settle());
     CHECK(fs::exists(destination / "one 2.txt"));

@@ -158,7 +158,8 @@ TEST_CASE("paste: Ctrl+C then Ctrl+V copies, sidecars along, and selects what ar
     f.show(f.root / "photos", {"P1.ORF"});
     CHECK(f.press(key(XKB_KEY_c, {.ctrl = true})));
     CHECK(f.browser.status_bar().message() == "Ctrl+V copies “P1.ORF” where you want them");
-    CHECK(f.browser.cut_marks().names.empty());
+    CHECK(f.browser.clipboard_marks().names.contains("P1.ORF"));
+    CHECK_FALSE(f.browser.clipboard_marks().cut);
 
     f.show(f.root / "album", {});
     CHECK(f.press(key(XKB_KEY_v, {.ctrl = true})));
@@ -166,6 +167,7 @@ TEST_CASE("paste: Ctrl+C then Ctrl+V copies, sidecars along, and selects what ar
     CHECK(listing(f.root / "album") == Names{"P1.ORF", "P1.ORF.xmp", "P2.ORF"});
     CHECK(listing(f.root / "photos") == Names{"P1.ORF", "P1.ORF.xmp", "P2.ORF"});
     CHECK(f.browser.status_bar().message().starts_with("Copied 2 files ("));
+    CHECK(f.browser.clipboard_marks().names.contains("P1.ORF"));
     CHECK_FALSE(f.browser.status_bar().transfer().has_value());
     REQUIRE(run_until(f.loop, [&] { return f.folder()->cursor_entry() != nullptr; }));
     CHECK(f.folder()->cursor_entry()->name == "P1.ORF");
@@ -197,20 +199,20 @@ TEST_CASE("paste: a completed folder appears in an empty details view without re
     CHECK(listing(f.root / "empty") == Names{"photos"});
 }
 
-TEST_CASE("paste: Ctrl+X fades, Escape keeps them, Ctrl+V moves once") {
+TEST_CASE("paste: Ctrl+X marks a move, Escape keeps them, Ctrl+V moves once") {
     Fixture f;
     f.show(f.root / "photos", {"P1.ORF"});
     CHECK(f.press(key(XKB_KEY_x, {.ctrl = true})));
-    CHECK(f.browser.cut_marks().names.contains("P1.ORF"));
+    CHECK(f.browser.clipboard_marks().names.contains("P1.ORF"));
     CHECK(f.press(key(XKB_KEY_Escape)));
-    CHECK(f.browser.cut_marks().names.empty());
+    CHECK(f.browser.clipboard_marks().names.empty());
     CHECK(f.press(key(XKB_KEY_v, {.ctrl = true})));
     CHECK(f.browser.status_bar().message() == "Nothing to paste: Ctrl+C or Ctrl+X first");
 
     CHECK(f.press(key(XKB_KEY_x, {.ctrl = true})));
     f.show(f.root / "album", {});
     CHECK(f.press(key(XKB_KEY_v, {.ctrl = true})));
-    CHECK(f.browser.cut_marks().names.empty());  // on its way: nothing left to move
+    CHECK(f.browser.clipboard_marks().names.empty());  // on its way: nothing left to move
     REQUIRE(f.settle());
     CHECK(listing(f.root / "album") == Names{"P1.ORF", "P1.ORF.xmp", "P2.ORF"});
     CHECK(listing(f.root / "photos") == Names{"P2.ORF"});

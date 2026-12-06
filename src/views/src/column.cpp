@@ -62,7 +62,7 @@ void Column::reveal_cursor(Folder::Reveal reveal, Clock::time_point now) {
 
 void Column::draw(ui::Renderer& renderer, const ui::Rect& bounds, const theme::Palette& palette,
                   ui::IconSet& icons, bool focused, Clock::time_point now, EditSlot* edit,
-                  const CutMarks* cut, const DropMark* drop, bool show_extensions,
+                  const ClipboardMarks* marks, const DropMark* drop, bool show_extensions,
                   Thumbnails* thumbnails) {
     motion_bounds_ = {};
     const std::vector<fs::Entry>& entries = folder_->entries();
@@ -86,13 +86,14 @@ void Column::draw(ui::Renderer& renderer, const ui::Rect& bounds, const theme::P
         motion_bounds_.include(ui::Rect{bounds.x + kRowInset, y + 1.0F,
                                         bounds.width - 2.0F * kRowInset, size_.row - 2.0F},
                                bounds, cursor == i, folder_->is_selected(entry.key()));
+        const auto operation = marks ? marks->operation(path(), entry) : ClipboardOperation::none;
         const ItemStyle style = item_style(palette, entry,
                                            {.selected = folder_->is_selected(entry.key()),
                                             .cursor = cursor == i,
                                             .ring = cursor_ring,
                                             .focused = focused,
                                             .hovered = hovered_ == i,
-                                            .cut = cut != nullptr && cut->holds(path(), entry),
+                                            .operation = operation,
                                             .drop = drop != nullptr && drop->holds(path(), entry)});
         if (style.fill || style.ring) {
             renderer.draw_box({bounds.x + kRowInset, y + 1.0F, bounds.width - (2.0F * kRowInset),
@@ -105,8 +106,7 @@ void Column::draw(ui::Renderer& renderer, const ui::Rect& bounds, const theme::P
         draw_entry_icon(
             renderer, icons, palette, *folder_, entry, style, thumbnails,
             {bounds.x + kIconX, y + ((size_.row - size_.icon) / 2.0F), size_.icon, size_.icon},
-            cut != nullptr && cut->holds(path(), entry),
-            cursor == i ? &motion_bounds_.visual : nullptr);
+            operation == ClipboardOperation::cut, cursor == i ? &motion_bounds_.visual : nullptr);
         if (cursor == i)
             motion_bounds_.visual.clip = motion_bounds_.visual.bounds.intersect(bounds);
         float name_right = bounds.right() - kRightPadding;

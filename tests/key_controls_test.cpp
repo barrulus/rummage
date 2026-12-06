@@ -1,5 +1,6 @@
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <filesystem>
 #include <fstream>
 #include <functional>
@@ -15,6 +16,8 @@
 #include "rummage/core/worker_pool.hpp"
 #include "rummage/fs/directory_watcher.hpp"
 #include "rummage/fs/mime.hpp"
+#include "rummage/theme/desktop.hpp"
+#include "rummage/ui/offscreen.hpp"
 #include "rummage/views/browser.hpp"
 #include "rummage/views/commands.hpp"
 #include "rummage/views/keymap.hpp"
@@ -888,4 +891,85 @@ TEST_CASE("key controls: Yazi link bindings create the requested link type") {
         CHECK(std::filesystem::read_symlink(link) == "../alpha.txt");
     if (kind == "absolute")
         CHECK(std::filesystem::read_symlink(link) == f.root / "alpha.txt");
+}
+
+TEST_CASE("key controls: clipboard colours follow copy and cut in every view and preset") {
+    ui::Offscreen gl{800, 600};
+    ui::FontSystem fonts;
+    ui::Renderer renderer{fonts};
+    ui::IconSet icons{fonts};
+    theme::Palette palette;
+    SUBCASE("default dark palette") {}
+    SUBCASE("generated light palette") { palette = theme::desktop_palette({}); }
+    for (const auto preset : {"desktop", "yazi"}) {
+        for (const auto mode :
+             {Browser::Mode::columns, Browser::Mode::grid, Browser::Mode::details}) {
+            CAPTURE(preset);
+            CAPTURE(static_cast<int>(mode));
+            Fixture f;
+            core::Config config;
+            config.keyboard.preset = preset;
+            f.configure(config);
+            f.browser.set_mode(mode);
+            REQUIRE(f.settle());
+            const auto folder = f.folder();
+            folder->select_all();
+            const auto selected = folder->selected_names();
+            REQUIRE(selected.size() > 1);
+            const bool yazi = std::string_view{preset} == "yazi";
+            const auto draw_count = [&](ui::Color colour) {
+                renderer.begin_frame(800, 600, 1, palette.surface);
+                f.browser.draw(renderer, {0, 0, 800, 600}, palette, icons, Browser::Clock::now());
+                renderer.end_frame();
+                std::vector<unsigned char> pixels(800 * 600 * 4);
+                glReadPixels(0, 0, 800, 600, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
+                std::size_t count = 0;
+                for (std::size_t i = 0; i < pixels.size(); i += 4) {
+                    if (std::abs(static_cast<float>(pixels[i]) - colour.r * 255) < 2 &&
+                        std::abs(static_cast<float>(pixels[i + 1]) - colour.g * 255) < 2 &&
+                        std::abs(static_cast<float>(pixels[i + 2]) - colour.b * 255) < 2)
+                        ++count;
+                }
+                return count;
+            };
+            const auto before_copy = draw_count(palette.tertiary);
+            REQUIRE(f.press(yazi ? XKB_KEY_y : XKB_KEY_c, yazi ? "y" : "", {.ctrl = !yazi}));
+            CHECK(folder->selected_names() == selected);
+            CHECK(draw_count(palette.tertiary) > before_copy + 1000);
+            for (const auto& entry : folder->entries())
+                CHECK(f.browser.clipboard_marks().operation(folder->path(), entry) ==
+                      views::ClipboardOperation::copy);
+
+            const auto before_cut = draw_count(palette.error);
+            REQUIRE(f.press(XKB_KEY_x, yazi ? "x" : "", {.ctrl = !yazi}));
+            CHECK(draw_count(palette.error) > before_cut + 1000);
+            CHECK(folder->selected_names() == selected);
+            for (const auto& entry : folder->entries())
+                CHECK(f.browser.clipboard_marks().operation(folder->path(), entry) ==
+                      views::ClipboardOperation::cut);
+
+            folder->select_name("alpha.txt");
+            CHECK(draw_count(palette.error_container) > 1000);
+            // The marks are clipboard state, not selection or view state.
+            f.browser.open(f.root / "child");
+            REQUIRE(f.settle());
+            f.browser.open(f.root);
+            REQUIRE(f.settle());
+            for (const auto& entry : f.folder()->entries())
+                CHECK(f.browser.clipboard_marks().operation(f.root, entry) ==
+                      views::ClipboardOperation::cut);
+            REQUIRE(f.press(XKB_KEY_Escape));
+            CHECK(f.browser.clipboard_marks().empty());
+            CHECK(draw_count(palette.error) <= before_cut);
+
+            f.folder()->select_all();
+            REQUIRE(f.press(yazi ? XKB_KEY_y : XKB_KEY_c, yazi ? "y" : "", {.ctrl = !yazi}));
+            REQUIRE_FALSE(f.browser.clipboard_marks().empty());
+            if (yazi)
+                REQUIRE(f.press(XKB_KEY_Y, "Y", {.shift = true}));
+            else
+                REQUIRE(f.press(XKB_KEY_Escape));
+            CHECK(f.browser.clipboard_marks().empty());
+        }
+    }
 }
