@@ -280,15 +280,8 @@ void TitleBar::draw(ui::Renderer& renderer, const ui::Rect& bounds, const theme:
         const bool hovered = hovered_.part == part;
         const bool pressed = pressed_ == part && hovered;
         ui::Color icon = text;
-        if (part == Part::close && hovered) {
-            renderer.draw_box(
-                rect, {.fill = pressed ? palette.error_container : palette.error, .radius = {}});
-            icon = pressed ? palette.on_error_container : palette.on_error;
-        } else if (hovered) {
-            renderer.draw_box(
-                rect, {.fill = pressed ? palette.surface_bright : palette.surface_container_highest,
-                       .radius = {}});
-        }
+        draw_glass_control(renderer, rect, palette, pressed, hovered, false,
+                           part == Part::close && hovered);
         icons.draw(renderer, icon_of(part, state_.maximized),
                    rect.x + ((kButtonSize - kIconSize) / 2.0F),
                    rect.y + ((kButtonSize - kIconSize) / 2.0F), kIconSize, icon);

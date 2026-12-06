@@ -87,7 +87,16 @@ struct Config {
         std::map<std::string, std::string> places;
     };
 
+    struct ColourSet {
+        bool dark{true};
+        float opacity{1};
+        std::map<std::string, std::string> colors{};
+        bool operator==(const ColourSet&) const = default;
+    };
+
     struct Appearance {
+        std::string colour_set;  // empty follows palette_source; Dark/Light or a saved set
+        std::map<std::string, ColourSet> colour_sets;
         bool keep_parent_column{false};    // Prefer the parent over the next column when scrolling.
         bool transparent_settings{false};  // Settings follows background opacity when enabled
         float background_opacity{1.0F};    // background only; foreground content stays solid

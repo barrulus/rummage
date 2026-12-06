@@ -440,10 +440,13 @@ TEST_CASE("settings: pointer choices select from a menu and outside clicks only 
     ui::FontSystem fonts;
     ui::Renderer renderer{fonts};
     ui::IconSet icons{fonts};
+    std::vector<core::AccessibleNode> nodes;
     const auto draw = [&] {
+        ui::AccessibleFrame frame;
         renderer.begin_frame(800, 700, 1, {});
         f.dialog.draw(renderer, {0, 0, 800, 700}, rummage::theme::Palette{}, icons);
         renderer.end_frame();
+        nodes = frame.nodes;
     };
     const auto click = [&](float x, float y) {
         f.dialog.pointer({.kind = ui::PointerEvent::Kind::press,
@@ -451,19 +454,26 @@ TEST_CASE("settings: pointer choices select from a menu and outside clicks only 
                           .y = y,
                           .button = ui::PointerButton::left});
     };
-    f.dialog.key({.keysym = XKB_KEY_2, .text = {}, .modifiers = {.alt = true}});
+    const auto click_node = [&](std::string_view name) {
+        const auto node = std::ranges::find_if(
+            nodes, [&](const auto& n) { return n.id == name || n.name == name; });
+        REQUIRE(node != nodes.end());
+        click(static_cast<float>(node->bounds.x + node->bounds.width / 2),
+              static_cast<float>(node->bounds.y + node->bounds.height / 2));
+    };
+    f.focus("Colour mode");
     draw();
-    click(560, 280);  // Colour mode, below palette source.
+    click_node("setting:appearance:color_scheme");
     draw();
-    click(560, 373);  // Third menu choice: dark.
-    f.dialog.key({.keysym = XKB_KEY_2, .text = {}, .modifiers = {.alt = true}});
+    click_node("Dark");
     draw();
-    click(560, 280);
+    click_node("setting:appearance:color_scheme");
     draw();
-    click(700, 648);  // Close button is behind the open menu: dismiss only.
+    click(700, 648);  // Close behind the open menu dismisses only the menu.
     CHECK(f.dialog.is_open());
+    f.focus("Follow palette accent");
     draw();
-    click(560, 464);  // Follow palette accent is an immediate toggle.
+    click_node("setting:icon:follow_accent");
     f.dialog.save();
     REQUIRE(settle(f.loop, [&] { return !f.dialog.busy(); }));
     CHECK(f.dialog.error().empty());
@@ -665,6 +675,8 @@ TEST_CASE("settings: translated compact navigation preserves keyboard editing an
     f.dialog.key({.keysym = XKB_KEY_Return, .text = {}});  // Appearance.
     draw("compact-appearance-de");
     f.dialog.key({.keysym = XKB_KEY_Tab, .text = {}});  // Search.
+    f.dialog.key({.keysym = XKB_KEY_Tab, .text = {}});  // Colours and transparency.
+    f.dialog.key({.keysym = XKB_KEY_Tab, .text = {}});  // Reset colour set.
     f.dialog.key({.keysym = XKB_KEY_Tab, .text = {}});  // Palette source.
     f.dialog.key({.keysym = XKB_KEY_Tab, .text = {}});  // Reset palette source.
     f.dialog.key({.keysym = XKB_KEY_Tab, .text = {}});  // Colour mode.
@@ -1626,4 +1638,179 @@ TEST_CASE("settings: parent column visibility persists and resets") {
     REQUIRE(f.dialog.reset_setting("appearance", "keep_parent_column"));
     REQUIRE(settle(f.loop, [&] { return !f.dialog.busy(); }));
     CHECK_FALSE(core::load_config(f.path).config.appearance.keep_parent_column);
+}
+
+TEST_CASE("colour sets: round trip, validation, and source fallback") {
+    namespace theme = rummage::theme;
+    auto set = theme::capture_colour_set(theme::Palette{}, .56F);
+    set.colors["primary"] = "#FFACEB";
+    const std::map<std::string, core::Config::ColourSet> sets{{"Barrulus", set}};
+    const auto text =
+        core::edit_config_text("# preserved\n[appearance]\ncolour_set = ''\n",
+                               {{"appearance", "colour_sets", theme::serialize_colour_sets(sets)},
+                                {"appearance", "colour_set", "'Barrulus'"}});
+    REQUIRE(text.error.empty());
+    const auto parsed = core::parse_config(text.text, "test");
+    REQUIRE(parsed.problems.empty());
+    REQUIRE(parsed.config.appearance.colour_sets == sets);
+    theme::Theme manager{{}, {}};
+    manager.set_colour_set(theme::selected_colour_set(parsed.config.appearance));
+    CHECK(manager.active_source() == theme::Theme::Source::custom);
+    CHECK(manager.palette().primary == rummage::ui::Color::rgb(0xFFACEB));
+    manager.set_colour_set(std::nullopt);
+    CHECK(manager.active_source() == theme::Theme::Source::builtin);
+    for (const auto& invalid : {"opacity = 2", "colors = {primary = '#GGGGGG'}", "dark = 1"}) {
+        const auto bad =
+            core::parse_config(std::string{"[appearance.colour_sets.Custom]\n"} + invalid, "test");
+        CHECK_FALSE(bad.validation_errors.empty());
+    }
+    CHECK_FALSE(
+        core::parse_config("[appearance.colour_sets.Dark]\n", "test").validation_errors.empty());
+    CHECK_FALSE(
+        core::parse_config("[appearance.colour_sets.' bad ']\n", "test").validation_errors.empty());
+}
+
+TEST_CASE("colour editor: preview, save, cancel and delete are transactional") {
+    namespace theme = rummage::theme;
+    core::Config::Appearance appearance;
+    std::string text = "# Keep me\n[font]\nfamily = 'Inter'\n";
+    int saves = 0;
+    views::ColourEditor editor{[] {},
+                               [&](const auto& edits) {
+                                   auto edited = core::edit_config_text(text, edits);
+                                   if (!edited.error.empty())
+                                       return edited.error;
+                                   auto parsed = core::parse_config(edited.text, "test");
+                                   if (!parsed.validation_errors.empty())
+                                       return parsed.validation_errors.front();
+                                   text = edited.text;
+                                   appearance = parsed.config.appearance;
+                                   ++saves;
+                                   return std::string{};
+                               }};
+    editor.open(appearance, theme::Palette{});
+    editor.set_color("primary", "#FFACEB");
+    editor.set_opacity(.56F);
+    CHECK(editor.preview().primary == rummage::ui::Color::rgb(0xFFACEB));
+    CHECK(saves == 0);
+    CHECK_FALSE(editor.save());  // Editing source colours requires an explicit name.
+    editor.save_as("Barrulus");
+    REQUIRE_MESSAGE(editor.save(), editor.error());
+    CHECK(saves == 1);
+    CHECK(appearance.colour_set == "Barrulus");
+    CHECK(appearance.background_opacity == doctest::Approx(.56));
+    CHECK(appearance.colour_sets.at("Barrulus").colors.at("primary") == "#FFACEB");
+    CHECK(text.find("# Keep me") != std::string::npos);
+    editor.open(appearance, theme::Palette{});
+    editor.erase();
+    editor.cancel();
+    CHECK(saves == 1);
+    CHECK(appearance.colour_sets.contains("Barrulus"));
+    editor.open(appearance, theme::Palette{});
+    editor.set_color("surface", "#nothex");
+    CHECK_FALSE(editor.save());
+    CHECK(saves == 1);
+    editor.select("Barrulus");
+    editor.erase();
+    REQUIRE_MESSAGE(editor.save(), editor.error());
+    CHECK(appearance.colour_sets.empty());
+    CHECK(appearance.colour_set.empty());
+}
+
+TEST_CASE("colour editor: duplicate names and failed writes retain the draft") {
+    core::Config::Appearance appearance;
+    appearance.colour_sets["Existing"] = {};
+    bool writable = false;
+    views::ColourEditor editor{
+        [] {}, [&](const auto&) { return writable ? std::string{} : std::string{"Read only"}; }};
+    editor.open(appearance, {});
+    editor.save_as("Existing");
+    CHECK_FALSE(editor.save());
+    CHECK(editor.error().find("already exists") != std::string::npos);
+    editor.save_as("New");
+    CHECK_FALSE(editor.save());
+    CHECK(editor.error() == "Read only");
+    CHECK(editor.is_open());
+    writable = true;
+    REQUIRE_MESSAGE(editor.save(), editor.error());
+    CHECK_FALSE(editor.is_open());
+}
+
+TEST_CASE(
+    "colour sets: replacing nested tables and saving through Settings preserves other edits") {
+    Fixture f;
+    REQUIRE_FALSE(core::write_file_atomically(
+        f.path,
+        "# Theme\n[appearance]\ncolour_set = 'Rose'\n[appearance.colour_sets.Rose]\n"
+        "dark = true\nopacity = 0.6\n[appearance.colour_sets.Rose.colors]\nprimary = '#FFACEB'\n"));
+    f.open();
+    auto sets = f.dialog.accepted_config().config.appearance.colour_sets;
+    sets.at("Rose").colors["primary"] = "#123456";
+    const auto error = f.dialog.apply_edits(
+        {{"appearance", "colour_sets", rummage::theme::serialize_colour_sets(sets)}});
+    REQUIRE_MESSAGE(error.empty(), error);
+    REQUIRE(settle(f.loop, [&] { return !f.dialog.busy(); }));
+    CHECK(f.dialog.error().empty());
+    const auto saved = core::read_text_file(f.path);
+    const auto parsed = core::parse_config(saved.text, "test");
+    REQUIRE(parsed.problems.empty());
+    CHECK(parsed.config.appearance.colour_sets == sets);
+    CHECK(saved.text.find("# Theme") != std::string::npos);
+}
+
+TEST_CASE("colour sets: replacement preserves interleaved settings and dotted assignments") {
+    const std::string replacement = "{ New = { dark = false, opacity = 0.75, colors = {} } }";
+    for (const auto& source :
+         {"[appearance.colour_sets.'Rosé']\ndark = true\n[font]\nfamily = 'Inter' # retained\n"
+          "[appearance.colour_sets.'Rosé'.colors]\nprimary = '#FFACEB'\n",
+          "[appearance]\ncolour_sets.Rose.dark = true\ncolour_sets.Rose.colors.primary = "
+          "'#FFACEB'\n"
+          "[font]\nfamily = 'Inter' # retained\n",
+          "appearance = { colour_sets = { Rose = { dark = true } } }\n"
+          "[font]\nfamily = 'Inter' # retained\n"}) {
+        const auto edited =
+            core::edit_config_text(source, {{"appearance", "colour_sets", replacement}});
+        REQUIRE_MESSAGE(edited.error.empty(), edited.error);
+        const auto parsed = core::parse_config(edited.text, "test");
+        REQUIRE(parsed.problems.empty());
+        CHECK(parsed.config.font.family == "Inter");
+        CHECK(edited.text.find("# retained") != std::string::npos);
+        REQUIRE(parsed.config.appearance.colour_sets.size() == 1);
+        CHECK(parsed.config.appearance.colour_sets.contains("New"));
+    }
+}
+
+TEST_CASE("colour editor: compact windows reveal every colour field during keyboard navigation") {
+    namespace ui = rummage::ui;
+    ui::Offscreen surface{400, 360};
+    ui::FontSystem fonts;
+    ui::Renderer renderer{fonts};
+    int saves = 0;
+    views::ColourEditor editor{[] {},
+                               [&](const auto&) {
+                                   ++saves;
+                                   return std::string{};
+                               }};
+    editor.open({}, {});
+    const auto draw = [&] {
+        renderer.begin_frame(400, 360, 1, {});
+        editor.draw(renderer, {0, 0, 400, 360});
+        renderer.end_frame();
+    };
+    draw();
+    for (int i = 0; i < 6; ++i) {
+        editor.key({.keysym = XKB_KEY_Tab, .text = {}});
+        draw();
+    }
+    for (std::size_t i = 0; i < rummage::theme::palette_roles().size(); ++i) {
+        auto* field = editor.input_field();
+        REQUIRE(field);
+        CHECK(field->bounds().y >= 68);
+        CHECK(field->bounds().bottom() <= 252);
+        editor.key({.keysym = XKB_KEY_Tab, .text = {}});
+        draw();
+    }
+    editor.key({.keysym = XKB_KEY_Escape, .text = {}});
+    CHECK_FALSE(editor.is_open());
+    CHECK(saves == 0);
 }

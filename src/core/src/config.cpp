@@ -721,7 +721,63 @@ void read_document(const toml::table& root, Reader& reader, ConfigResult& result
         } else if (key.str() == "appearance") {
             reader.read_section(
                 node, "appearance",
-                {{"keep_parent_column",
+                {{"colour_set",
+                  [&](const toml::node& value, const std::string& path) {
+                      if (const auto name = value.value<std::string>())
+                          config.appearance.colour_set = *name;
+                      else
+                          reader.report(value.source(), path + " must be a string");
+                  }},
+                 {"colour_sets",
+                  [&](const toml::node& value, const std::string& path) {
+                      const auto* sets = value.as_table();
+                      if (!sets) {
+                          reader.report(value.source(), path + " must be a table");
+                          return;
+                      }
+                      for (const auto& [name, data] : *sets) {
+                          const std::string label{name.str()};
+                          if (label.empty() || label.size() > 80 || label == "Dark" ||
+                              label == "Light" || label.front() == ' ' || label.back() == ' ' ||
+                              std::ranges::any_of(
+                                  label, [](unsigned char c) { return c < 32 || c == 127; })) {
+                              reader.report(data.source(), "Invalid or reserved colour set name");
+                              continue;
+                          }
+                          Config::ColourSet set;
+                          reader.read_section(
+                              data, path + "." + label,
+                              {{"dark",
+                                [&](const toml::node& v, const std::string& p) {
+                                    reader.read_bool(v, p, set.dark);
+                                }},
+                               {"opacity",
+                                [&](const toml::node& v, const std::string& p) {
+                                    reader.read_opacity(v, p, set.opacity);
+                                }},
+                               {"colors", [&](const toml::node& v, const std::string& p) {
+                                    const auto* colors = v.as_table();
+                                    if (!colors) {
+                                        reader.report(v.source(), p + " must be a table");
+                                        return;
+                                    }
+                                    for (const auto& [role, color] : *colors) {
+                                        const auto hex = color.value<std::string>();
+                                        if (!hex || (hex->size() != 7 && hex->size() != 9) ||
+                                            hex->front() != '#' ||
+                                            hex->find_first_not_of("0123456789abcdefABCDEF", 1) !=
+                                                std::string::npos)
+                                            reader.report(color.source(),
+                                                          p + "." + std::string{role.str()} +
+                                                              " must be #RRGGBB or #RRGGBBAA");
+                                        else
+                                            set.colors.emplace(role.str(), *hex);
+                                    }
+                                }}});
+                          config.appearance.colour_sets.emplace(label, std::move(set));
+                      }
+                  }},
+                 {"keep_parent_column",
                   [&](const toml::node& value, const std::string& path) {
                       reader.read_bool(value, path, config.appearance.keep_parent_column);
                   }},

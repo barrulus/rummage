@@ -8,13 +8,35 @@ Open the bottom-right cog or press **Ctrl+,** for **Settings → Appearance**. C
 a palette source (Automatic, Desktop, Palette file, Built-in or KDE) and a separate
 colour mode (Follow source, light or dark); an icon theme; opacity; fonts; and
 preview placement. The active-palette line reports the applied source, including
-fallback and any light/dark override. Changes save automatically when valid; the
+fallback and any light/dark override. General appearance changes save automatically when valid; the
 status reports the applied palette after saving completes. Font family changes
 apply at the next start; text sizes and other appearance changes apply immediately.
 
 The separate **Settings → Effects** section contains a slot selector, live preview,
 parameters, quality and reduced-motion controls. See
 [motion effects](motion.md) for per-event mappings, durations and resource limits.
+
+## Colour sets and glass controls
+
+Open **Settings → Appearance → Colours and transparency** to choose **Dark**,
+**Light**, a saved colour set, or **Follow palette source**. Buttons and tabs use
+accent-tinted glass gradients with a soft reflection and a fine rim. Controls and
+text stay independent of background opacity.
+
+The editor previews colours locally. Edit a hex colour (`#RRGGBB` or
+`#RRGGBBAA`), adjust opacity with the slider or its arrow keys, and enter a
+**Save as** name to create a set from the current appearance. **Save** applies
+and persists the selection; **Cancel** or Escape discards the draft, including
+pending deletions. Existing custom sets can be updated under their current name.
+**Reset** restores the set's light or dark baseline and full opacity. Dark and
+Light are built-in presets; save their edited colours under a new name.
+
+Named sets take precedence over palette source and colour mode. Choose
+**Follow palette source** to resume desktop, file, KDE or built-in colours.
+Your external palette files remain untouched. Sets are stored in `config.toml`
+under `appearance.colour_sets`; `appearance.colour_set` stores the selection.
+A missing named set falls back to the configured palette source. Background
+opacity can also be adjusted independently in Appearance.
 
 ## Colours
 

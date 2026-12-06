@@ -1,10 +1,13 @@
 #pragma once
 
 #include <filesystem>
+#include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
 
+#include "rummage/core/config.hpp"
 #include "rummage/ui/color.hpp"
 
 // Rummage's palette interface, using Material-style semantic roles. Any producer can write
@@ -64,6 +67,20 @@ struct Palette {
     Color hover{Color::rgb(0x9BFECE)};
     Color on_hover{Color::rgb(0x0E0E43)};
 };
+
+struct PaletteRole {
+    const char* name;
+    Color Palette::* member;
+};
+
+[[nodiscard]] std::span<const PaletteRole> palette_roles();
+[[nodiscard]] std::string color_hex(Color color);
+[[nodiscard]] Palette colour_set_palette(const core::Config::ColourSet& set);
+[[nodiscard]] core::Config::ColourSet capture_colour_set(const Palette& palette, float opacity);
+[[nodiscard]] std::optional<core::Config::ColourSet> selected_colour_set(
+    const core::Config::Appearance&);
+[[nodiscard]] std::string serialize_colour_sets(
+    const std::map<std::string, core::Config::ColourSet>&);
 
 // An opaque foreground with at least 4.5:1 contrast on an opaque background.
 // Keeps readable input unchanged; otherwise adjusts lightness while preserving hue.

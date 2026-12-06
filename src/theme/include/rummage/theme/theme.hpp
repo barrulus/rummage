@@ -18,7 +18,7 @@ namespace rummage::theme {
 class Theme {
 public:
     using ChangeHandler = std::function<void()>;
-    enum class Source { automatic, desktop, file, builtin, kde };
+    enum class Source { automatic, desktop, file, builtin, kde, custom };
 
     enum class FileState { missing, valid, invalid };
 
@@ -49,7 +49,9 @@ public:
     // Automatic prefers file, then desktop, then built-in. Explicit sources fall back to
     // built-in when unavailable, without changing the preference or touching colors.toml.
     void set_source(Source source);
+    void set_colour_set(std::optional<core::Config::ColourSet> set);
     [[nodiscard]] Source active_source() const;
+    [[nodiscard]] Palette source_palette(std::optional<bool> dark = {}) const;
 
     [[nodiscard]] Status status() const {
         return {source_,
@@ -93,6 +95,7 @@ private:
     std::vector<std::string> file_problems_;
     std::optional<Palette> file_palette_;
     std::optional<Desktop> desktop_;
+    std::optional<core::Config::ColourSet> colour_set_;
     Palette palette_;
     Palette override_palette_;
     std::optional<bool> dark_override_;

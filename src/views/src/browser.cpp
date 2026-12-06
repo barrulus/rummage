@@ -4134,12 +4134,9 @@ void Browser::draw_toolbar(ui::Renderer& renderer, const ui::Rect& bounds,
         if (rect.empty())
             return;
         const bool hovered = pointer_inside_ && rect.contains(pointer_x_, pointer_y_);
-        renderer.draw_box(rect, {.fill = active    ? palette.primary_container
-                                         : hovered ? palette.surface_container_highest
-                                                   : palette.surface_container_high,
-                                 .radius = {}});
+        draw_glass_control(renderer, rect, palette, active, hovered);
         icons.draw(renderer, icon, rect.x + (rect.width - 18) / 2, rect.y + 7, 18,
-                   active ? palette.on_primary_container : palette.on_surface);
+                   palette.on_surface);
     };
     if (ui::AccessibleFrame::current()) {
         for (const auto& [rect, label] :

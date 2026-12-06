@@ -36,6 +36,42 @@ std::size_t subtree_end(std::string_view text, const toml::node& node) {
             end = std::max(end, subtree_end(text, value));
     return end;
 }
+
+// A palette table may have child sections interleaved with unrelated settings.
+// Remove its headers and assignments separately, never the span enclosing its subtree.
+void table_ranges(std::string_view text, const toml::table& table,
+                  std::vector<std::pair<std::size_t, std::size_t>>& ranges) {
+    const auto line_range = [&](std::size_t start, std::size_t end) {
+        const auto previous = start == 0 ? std::string_view::npos : text.rfind('\n', start - 1);
+        const auto next = text.find('\n', end);
+        ranges.emplace_back(previous == std::string_view::npos ? 0 : previous + 1,
+                            next == std::string_view::npos ? text.size() : next + 1);
+    };
+    const auto start = offset(text, table.source().begin);
+    if (start < text.size() && text[start] == '[')
+        line_range(start, start);
+    for (const auto& [key, node] : table) {
+        if (const auto* child = node.as_table(); child && !child->is_inline())
+            table_ranges(text, *child, ranges);
+        else
+            line_range(offset(text, key.source().begin), offset(text, node.source().end));
+    }
+}
+
+void erase_table(std::string& text, const toml::table& table) {
+    std::vector<std::pair<std::size_t, std::size_t>> ranges;
+    table_ranges(text, table, ranges);
+    std::ranges::sort(ranges);
+    std::vector<std::pair<std::size_t, std::size_t>> merged;
+    for (const auto& range : ranges) {
+        if (!merged.empty() && range.first <= merged.back().second)
+            merged.back().second = std::max(merged.back().second, range.second);
+        else
+            merged.push_back(range);
+    }
+    for (auto it = merged.rbegin(); it != merged.rend(); ++it)
+        text.erase(it->first, it->second - it->first);
+}
 }  // namespace
 
 std::string quote_config_string(std::string_view text) {
@@ -106,6 +142,14 @@ ConfigText edit_config_text(std::string text, const std::vector<ConfigEdit>& edi
             if (value.size() != 1 || !value.contains("value"))
                 throw std::runtime_error("Enter one value for each setting");
             auto* table = doc.at_path(edit.table).as_table();
+            if (edit.table == "appearance" && edit.key == "colour_sets" && table) {
+                const auto* sets = table->get_as<toml::table>(edit.key);
+                if (sets && !sets->is_inline()) {
+                    erase_table(text, *sets);
+                    doc = toml::parse(text);
+                    table = doc.at_path(edit.table).as_table();
+                }
+            }
             const bool motion_table = edit.table == "animations.events" ||
                                       edit.table == "animations.durations" ||
                                       edit.table == "animations.ambient";
