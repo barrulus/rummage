@@ -6,7 +6,7 @@
   <div class="download-grid">
     {{ with resources.Get "docs/install.md" }}
       {{ $packages := findRE `(?m)^\| [^\n]+\| \[[^]]+\]\(https://github.com/barrulus/rummage/releases/download/[^\n]+$` .Content }}
-      {{ if ne (len $packages) 5 }}{{ errorf "Expected five distribution downloads in docs/install.md; review the download cards." }}{{ end }}
+      {{ if ne (len $packages) 4 }}{{ errorf "Expected four distribution downloads in docs/install.md; review the download cards." }}{{ end }}
       {{ range $packages }}
         {{ $cells := split . "|" }}
         {{ $system := strings.TrimSpace (index $cells 1) }}

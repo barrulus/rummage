@@ -233,37 +233,6 @@ jobs:
         with:
           primary-key: nix-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('flake.lock', 'nix/**') }}-${{ github.run_id }}-${{ github.run_attempt }}
 
-  void:
-    name: Void glibc package and clean install
-    needs: [reuse, tests]
-    if: needs.reuse.outputs.run_id == '' && inputs.tumbleweed_only != true
-    runs-on: ubuntu-24.04
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with:
-          persist-credentials: false
-      - uses: cachix/install-nix-action@3dc140bfc76c49fbd4dd958429132e3746bcb086 # v31
-      - name: Build exact checkout and test in a fresh Void container
-        env:
-          CI_JOBS: 2
-          PACKAGE_OUTPUT: ${{ runner.temp }}/void-package
-        run: |
-          set -o pipefail
-          bash scripts/ci/void.sh "$PACKAGE_OUTPUT" 2>&1 | tee "$RUNNER_TEMP/void-package.log"
-      - name: Save package, source identity and build log
-        if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with:
-          name: void-x86_64-${{ github.sha }}
-          path: |
-            ${{ runner.temp }}/void-package/packages/
-            ${{ runner.temp }}/void-package/template
-            ${{ runner.temp }}/void-package/source.json
-            ${{ runner.temp }}/void-package.log
-          retention-days: 14
-          if-no-files-found: error
-
   native:
     name: ${{ matrix.distro }} package and clean install
     needs: [reuse, tests]
@@ -304,14 +273,14 @@ jobs:
 
   downloads:
     name: Prepare development downloads
-    needs: [reuse, tests, nix, void, native, instrumentation]
+    needs: [reuse, tests, nix, native, instrumentation]
     if: >-
       !cancelled() && inputs.tumbleweed_only != true && needs.tests.result == 'success' &&
       ((inputs.instrumentation == true && needs.instrumentation.result == 'success') ||
        (inputs.instrumentation != true && needs.instrumentation.result == 'skipped')) &&
       needs.nix.result == 'success' &&
-      ((needs.reuse.outputs.run_id != '' && needs.void.result == 'skipped' && needs.native.result == 'skipped') ||
-       (needs.reuse.outputs.run_id == '' && needs.void.result == 'success' && needs.native.result == 'success'))
+      ((needs.reuse.outputs.run_id != '' && needs.native.result == 'skipped') ||
+       (needs.reuse.outputs.run_id == '' && needs.native.result == 'success'))
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:

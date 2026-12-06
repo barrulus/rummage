@@ -57,14 +57,6 @@ validated for Leap or RHEL**, and the DEB is not validated for Ubuntu or older D
 | Fedora 45, x86_64 | [RPM](https://github.com/barrulus/rummage/releases/download/development/rummage-fedora45-x86_64.rpm) | `sudo dnf install ./rummage-fedora45-x86_64.rpm` |
 | Arch Linux, x86_64 | [Arch package](https://github.com/barrulus/rummage/releases/download/development/rummage-arch-x86_64.pkg.tar.zst) | `sudo pacman -Syu`, then `sudo pacman -U ./rummage-arch-x86_64.pkg.tar.zst` |
 | openSUSE Tumbleweed, x86_64 | [Tumbleweed RPM](https://github.com/barrulus/rummage/releases/download/development/rummage-tumbleweed-x86_64.rpm) | `sudo zypper dup`, then `sudo zypper install --allow-unsigned-rpm ./rummage-tumbleweed-x86_64.rpm` |
-| Void glibc, x86_64 | [XBPS bundle](https://github.com/barrulus/rummage/releases/download/development/rummage-void-glibc-x86_64.tar.gz) | See the two commands below. |
-
-For Void, extract the bundle and keep its package and repository index together:
-
-```sh
-tar -xzf rummage-void-glibc-x86_64.tar.gz
-sudo xbps-install -R "$PWD/rummage-void-x86_64/packages" rummage
-```
 
 For Nix, with flakes enabled, run or install the same tested source revision through the
 moving `development` tag (this builds rummage if no cached binary is available):

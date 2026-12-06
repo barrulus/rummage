@@ -27,17 +27,15 @@ class DownloadsTest(unittest.TestCase):
         self.identity = dict(commit=COMMIT, version='0.5.0', timestamp='20261112000000',
                              sha256=hashlib.sha256(b'source').hexdigest())
         self.roots = {}
-        for kind in ('void', 'deb', 'rpm', 'arch', 'tumbleweed'):
-            root = self.artifacts / f'{kind}-x86_64-{COMMIT}' / ('void-package' if kind == 'void' else 'native-package')
+        for kind in ('deb', 'rpm', 'arch', 'tumbleweed'):
+            root = self.artifacts / f'{kind}-x86_64-{COMMIT}' / 'native-package'
             self.roots[kind] = root
             (root / 'packages').mkdir(parents=True)
-            metadata = root / ('source.json' if kind == 'void' else 'input/source.json')
+            metadata = root / 'input/source.json'
             metadata.parent.mkdir(exist_ok=True)
             metadata.write_text(json.dumps(self.identity))
-            if kind != 'void':
-                (root / 'input/source.tar.gz').write_bytes(b'source')
+            (root / 'input/source.tar.gz').write_bytes(b'source')
         for kind, names in {
-            'void': ['rummage-font-0.5.0_1.x86_64.xbps', 'rummage-0.5.0_1.x86_64.xbps', 'x86_64-repodata'],
             'arch': ['rummage-font-0.5.0-1-x86_64.pkg.tar.zst', 'rummage-0.5.0-1-x86_64.pkg.tar.zst', 'rummage-debug-0.5.0-1-x86_64.pkg.tar.zst'],
             'tumbleweed': ['rummage-font-0.5.0-1.1.x86_64.rpm', 'rummage-0.5.0-1.1.x86_64.rpm'],
             'deb': ['rummage-font_0.5.0_amd64.deb', 'rummage_0.5.0_amd64.deb', 'rummage-dbgsym_0.5.0_amd64.deb'],
@@ -70,13 +68,11 @@ class DownloadsTest(unittest.TestCase):
 
     def test_assets_and_instructions(self):
         self.prepare()
-        self.assertEqual(len(list(self.output.iterdir())), 18)
+        self.assertEqual(len(list(self.output.iterdir())), 17)
         self.assertEqual((self.output / 'rummage-debian13-amd64.deb').read_bytes(), b'rummage_0.5.0_amd64.deb')
         self.assertEqual((self.output / 'rummage-fedora45-x86_64.rpm').read_bytes(), b'rummage-0.5.0.x86_64.rpm')
         self.assertEqual((self.output / 'rummage-arch-x86_64.pkg.tar.zst').read_bytes(), b'rummage-0.5.0-1-x86_64.pkg.tar.zst')
         self.assertEqual((self.output / 'rummage-tumbleweed-x86_64.rpm').read_bytes(), b'rummage-0.5.0-1.1.x86_64.rpm')
-        with tarfile.open(self.output / 'rummage-void-glibc-x86_64.tar.gz') as archive:
-            self.assertIn('rummage-void-x86_64/packages/x86_64-repodata', archive.getnames())
         with tarfile.open(self.output / 'rummage-debian-source.tar.gz') as archive:
             self.assertEqual(len(archive.getnames()), 5)
             self.assertIn('rummage-debian-source/' + self.descriptor.name, archive.getnames())
@@ -85,15 +81,6 @@ class DownloadsTest(unittest.TestCase):
             self.assertEqual(digest, hashlib.sha256((self.output / filename).read_bytes()).hexdigest())
         self.assertEqual((self.output / 'rummage-font-debian13-amd64.deb').read_bytes(), b'rummage-font_0.5.0_amd64.deb')
         self.assertIn('Install me.', (self.output / 'release-notes.md').read_text())
-
-    def test_void_locally_built_dependency_is_included(self):
-        dependency = self.roots['void'] / 'packages/libheif-1.23.6_1.x86_64.xbps'
-        dependency.write_bytes(b'local dependency')
-        self.prepare()
-        with tarfile.open(self.output / 'rummage-void-glibc-x86_64.tar.gz') as archive:
-            member = archive.extractfile(f'rummage-void-x86_64/packages/{dependency.name}')
-            self.assertIsNotNone(member)
-            self.assertEqual(member.read(), dependency.read_bytes())
 
     def test_missing_font_or_model_rejected(self):
         for feature in ('font', 'model'):
@@ -114,11 +101,6 @@ class DownloadsTest(unittest.TestCase):
     def test_tampered_archive_rejected(self):
         (self.roots['deb'] / 'input/source.tar.gz').write_bytes(b'wrong')
         with self.assertRaisesRegex(ValueError, 'checksum'):
-            self.prepare()
-
-    def test_missing_void_index_rejected(self):
-        (self.roots['void'] / 'packages/x86_64-repodata').unlink()
-        with self.assertRaisesRegex(ValueError, 'index'):
             self.prepare()
 
     def test_ambiguous_package_rejected(self):
@@ -155,7 +137,7 @@ if args[0] == 'api' and args[-1].endswith('/releases/tags/development'):
     if mode in ('missing', 'error'):
         print('gh: Not Found (HTTP 404)' if mode == 'missing' else 'network unavailable', file=sys.stderr)
         sys.exit(1)
-    print(json.dumps({'immutable': mode == 'immutable', 'assets': [{'id': 42, 'name': 'rummage-photos-debian13-amd64.deb'}, {'id': 43, 'name': 'rummage-debian13-amd64.deb'}]}))
+    print(json.dumps({'immutable': mode == 'immutable', 'assets': [{'id': 42, 'name': 'rummage-void-glibc-x86_64.tar.gz'}, {'id': 43, 'name': 'rummage-debian13-amd64.deb'}]}))
 elif args[0] == 'api' and '/compare/' in args[1]:
     print('behind' if os.environ['MOCK_MODE'] == 'older' else 'ahead')
 ''')
@@ -192,7 +174,7 @@ elif args[0] == 'api' and '/compare/' in args[1]:
         result, calls = self.publish('existing')
         self.assertEqual(result.returncode, 0, result.stderr)
         uploads = [c for c in calls if c[:2] == ['release', 'upload']]
-        self.assertEqual(len(uploads), 17)
+        self.assertEqual(len(uploads), 16)
         self.assertTrue(uploads[-1][3].endswith('/SHA256SUMS'))
         self.assertTrue(any('sha=' + COMMIT in c for c in calls))
         delete = ['api', '--method', 'DELETE', 'repos/owner/repo/releases/assets/42']

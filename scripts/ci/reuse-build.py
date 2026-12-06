@@ -8,7 +8,6 @@ import subprocess
 REQUIRED_JOBS = {
     'Tests and lint',
     'Nix packages and installed checks',
-    'Void glibc package and clean install',
     'Debian 13 package and clean install',
     'Fedora 45 package and clean install',
     'Arch Linux package and clean install',

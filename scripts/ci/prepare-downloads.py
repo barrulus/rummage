@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Prepare stable release assets from the five tested artifacts of one CI run."""
+"""Prepare stable release assets from the four tested artifacts of one CI run."""
 import argparse
 import hashlib
 import json
@@ -66,14 +66,13 @@ def prepare(artifacts, output, commit, repository, run_id, readme):
     if output.exists() and any(output.iterdir()):
         raise ValueError('Output directory must be empty')
     roots = {
-        'void': artifacts / f'void-x86_64-{commit}' / 'void-package',
         'deb': artifacts / f'deb-x86_64-{commit}' / 'native-package',
         'rpm': artifacts / f'rpm-x86_64-{commit}' / 'native-package',
         'arch': artifacts / f'arch-x86_64-{commit}' / 'native-package',
         'tumbleweed': artifacts / f'tumbleweed-x86_64-{commit}' / 'native-package',
     }
-    identities = [json.loads((root / ('source.json' if kind == 'void' else 'input/source.json')).read_text())
-                  for kind, root in roots.items()]
+    identities = [json.loads((root / 'input/source.json').read_text())
+                  for root in roots.values()]
     identity = identities[0]
     if any(item != identity for item in identities) or identity['commit'] != commit:
         raise ValueError('Package artifacts do not all match the expected source revision')
@@ -85,10 +84,8 @@ def prepare(artifacts, output, commit, repository, run_id, readme):
     rpm = only(roots['rpm'] / 'packages', 'rummage-[0-9]*.x86_64.rpm')
     arch = only(roots['arch'] / 'packages', 'rummage-[0-9]*-x86_64.pkg.tar.zst')
     tumbleweed = only(roots['tumbleweed'] / 'packages', 'rummage-[0-9]*.x86_64.rpm')
-    only(roots['void'] / 'packages', 'rummage-[0-9]*.x86_64.xbps')
     addon_assets = {}
     for feature in ('font', 'model'):
-        only(roots['void'] / 'packages', f'rummage-{feature}-*.x86_64.xbps')
         for kind, suffix, pattern in (
             ('deb', 'debian13-amd64.deb', '_*_amd64.deb'),
             ('rpm', 'fedora45-x86_64.rpm', '-[0-9]*.x86_64.rpm'),
@@ -97,9 +94,6 @@ def prepare(artifacts, output, commit, repository, run_id, readme):
         ):
             addon_assets[f'rummage-{feature}-{suffix}'] = only(
                 roots[kind] / 'packages', f'rummage-{feature}{pattern}')
-    index = roots['void'] / 'packages/x86_64-repodata'
-    if not index.is_file() or index.stat().st_size == 0:
-        raise ValueError('Void repository index is missing')
     instructions = readme.read_text().split('<!-- development-downloads:start -->', 1)[1].split(
         '<!-- development-downloads:end -->', 1)[0].strip()
     output.mkdir(parents=True, exist_ok=True)
@@ -109,11 +103,6 @@ def prepare(artifacts, output, commit, repository, run_id, readme):
     shutil.copyfile(rpm, output / 'rummage-fedora45-x86_64.rpm')
     shutil.copyfile(arch, output / 'rummage-arch-x86_64.pkg.tar.zst')
     shutil.copyfile(tumbleweed, output / 'rummage-tumbleweed-x86_64.rpm')
-    with tarfile.open(output / 'rummage-void-glibc-x86_64.tar.gz', 'w:gz') as archive:
-        # Keep locally built dependencies alongside the index that references them.
-        for source in [*sorted((roots['void'] / 'packages').glob('*.xbps')), index]:
-            archive.add(source, arcname=f'rummage-void-x86_64/packages/{source.name}')
-        archive.add(roots['void'] / 'source.json', arcname='rummage-void-x86_64/source.json')
     with tarfile.open(output / 'rummage-debian-source.tar.gz', 'w:gz') as archive:
         for source in debian_sources:
             archive.add(source, arcname=f'rummage-debian-source/{source.name}')
