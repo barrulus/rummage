@@ -5,7 +5,8 @@
 
 namespace rummage::platform {
 struct FilePickerPortalOptions {
-    std::filesystem::path picker_program;
+    std::filesystem::path picker_program{};
+    std::filesystem::path config_path{};
     std::chrono::milliseconds idle_timeout{30'000};
     std::chrono::milliseconds stop_timeout{3'000};
 };

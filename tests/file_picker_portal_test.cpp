@@ -27,8 +27,18 @@ void require(bool value, const char* message) {
     }
 }
 
-int child() {
+int child(int argc, char** argv) {
     auto request = rummage::core::read_picker_request(3);
+    if (request.title == "config") {
+        const bool matches =
+            request.name.empty()
+                ? argc == 2
+                : argc == 4 && std::string_view{argv[2]} == "--config" && argv[3] == request.name;
+        if (!matches) {
+            std::cerr << "Picker did not receive the expected config arguments\n";
+            return 1;
+        }
+    }
     if (request.title == "graceful" || request.title == "stubborn") {
         std::signal(SIGTERM, request.title == "stubborn" ? SIG_IGN : +[](int) { stopped = 1; });
         const auto folder = std::filesystem::path{request.folder};
@@ -90,7 +100,7 @@ Response get(std::future<Response>& future) {
     return future.get();
 }
 
-void client() {
+void client(const std::string& config_path) {
     auto connection = sdbus::createSessionBusConnection();
     connection->enterEventLoopAsync();
     auto proxy = sdbus::createProxy(*connection, service, path);
@@ -103,6 +113,9 @@ void client() {
         }
     }
     require(ready, "Backend did not acquire its bus name");
+    auto config = call(*proxy, "SaveFile", "/test/config", "config",
+                       {{"current_name", sdbus::Variant{config_path}}});
+    require(get(config).first == 0, "Config path was not preserved in picker arguments");
     using Pattern = sdbus::Struct<std::uint32_t, std::string>;
     using Filter = sdbus::Struct<std::string, std::vector<Pattern>>;
     using Option = sdbus::Struct<std::string, std::string>;
@@ -213,15 +226,17 @@ void client() {
 }  // namespace
 
 int main(int argc, char** argv) {
-    if (argc == 2 && std::string_view{argv[1]} == "--picker-channel") {
-        return child();
+    if (argc >= 2 && std::string_view{argv[1]} == "--picker-channel") {
+        return child(argc, argv);
     }
+    const std::string config_path =
+        argc == 3 && std::string_view{argv[1]} == "--config" ? argv[2] : "";
     rummage::core::EventLoop loop;
     std::exception_ptr error;
     std::exception_ptr backend_error;
     std::thread caller{[&] {
         try {
-            client();
+            client(config_path);
         } catch (...) {
             error = std::current_exception();
             loop.post([&] { loop.quit(); });
@@ -230,6 +245,7 @@ int main(int argc, char** argv) {
     try {
         rummage::platform::run_file_picker_portal(
             loop, {.picker_program = std::filesystem::read_symlink("/proc/self/exe"),
+                   .config_path = config_path,
                    .idle_timeout = 1s,
                    .stop_timeout = 100ms});
     } catch (...) {

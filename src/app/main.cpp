@@ -687,7 +687,7 @@ int main(int argc, char** argv) {
             return platform::run_file_manager(loop);
         }
         if (portal_backend) {
-            return platform::run_file_picker_portal(loop);
+            return platform::run_file_picker_portal(loop, {.config_path = config_path});
         }
 
         std::string instance_name;

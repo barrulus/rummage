@@ -292,7 +292,13 @@ private:
                                                  : options_.picker_program)
                     .string();
             std::string flag = "--picker-channel";
-            char* args[]{exe.data(), flag.data(), nullptr};
+            std::string config_flag = "--config";
+            std::string config_path = options_.config_path.string();
+            char* args[]{exe.data(), flag.data(), nullptr, nullptr, nullptr};
+            if (!config_path.empty()) {
+                args[2] = config_flag.data();
+                args[3] = config_path.data();
+            }
             const int error =
                 pidfd_spawn(&pending->pidfd.value, exe.c_str(), &actions, &attr, args, environ);
             posix_spawn_file_actions_destroy(&actions);
