@@ -778,11 +778,8 @@ void FilePicker::draw(ui::Renderer& renderer, const ui::Rect& bounds, const them
             node.selected = checkbox && checked;
             renderer.accessible(std::move(node), rect);
         }
-        renderer.draw_box(rect,
-                          {.fill = primary ? palette.primary : palette.surface_container_highest,
-                           .radius = {},
-                           .border_width = focus_ == static_cast<int>(i) ? 2.0F : 0.0F,
-                           .border = palette.primary});
+        draw_glass_control(renderer, rect, palette, primary || checked,
+                           focus_ == static_cast<int>(i));
         if (checkbox) {
             renderer.draw_box({rect.x + 10, rect.y + 9, 14, 14},
                               {.fill = palette.surface,
@@ -794,8 +791,7 @@ void FilePicker::draw(ui::Renderer& renderer, const ui::Rect& bounds, const them
             }
         }
         const float inset = checkbox ? 32.0F : 10.0F;
-        renderer.draw_text(text, rect.x + inset, rect.y + 8, 13,
-                           primary ? palette.on_primary : palette.on_surface,
+        renderer.draw_text(text, rect.x + inset, rect.y + 8, 13, palette.on_surface,
                            rect.width - inset - 10);
     };
     if (has_filter) {

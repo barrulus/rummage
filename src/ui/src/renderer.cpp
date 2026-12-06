@@ -34,6 +34,7 @@ layout(location = 1) in vec4 a_rect;          // physical x, y, width, height
 layout(location = 2) in vec4 a_radii;         // top-left, top-right, bottom-right, bottom-left
 layout(location = 3) in vec4 a_fill;          // premultiplied
 layout(location = 4) in vec4 a_border_color;  // premultiplied
+layout(location = 6) in vec4 a_fill_bottom;
 layout(location = 5) in vec2 a_params;        // border width, shadow sigma (0 = box)
 
 uniform vec2 u_viewport;
@@ -42,6 +43,7 @@ out vec2 v_pos;
 flat out vec4 v_rect;
 flat out vec4 v_radii;
 flat out vec4 v_fill;
+flat out vec4 v_fill_bottom;
 flat out vec4 v_border_color;
 flat out vec2 v_params;
 
@@ -56,6 +58,7 @@ void main() {
     v_rect = a_rect;
     v_radii = a_radii;
     v_fill = a_fill;
+    v_fill_bottom = a_fill_bottom;
     v_border_color = a_border_color;
     v_params = a_params;
     vec2 ndc = pos / u_viewport * 2.0 - 1.0;
@@ -70,6 +73,7 @@ in vec2 v_pos;
 flat in vec4 v_rect;
 flat in vec4 v_radii;
 flat in vec4 v_fill;
+flat in vec4 v_fill_bottom;
 flat in vec4 v_border_color;
 flat in vec2 v_params;
 
@@ -119,7 +123,8 @@ void main() {
 
     float coverage = clamp(0.5 - d, 0.0, 1.0);
     float inner = clamp(0.5 - (d + v_params.x), 0.0, 1.0);
-    o_color = v_fill * inner + v_border_color * (coverage - inner);
+    float t = clamp((v_pos.y - v_rect.y) / v_rect.w, 0.0, 1.0);
+    o_color = mix(v_fill, v_fill_bottom, t) * inner + v_border_color * (coverage - inner);
 }
 )glsl";
 
@@ -481,6 +486,7 @@ struct Renderer::BoxInstance {
     std::array<float, 4> fill;
     std::array<float, 4> border_color;
     std::array<float, 2> params;
+    std::array<float, 4> fill_bottom{};
 };
 
 // Mirrors the per-instance attributes of the image shader.
@@ -499,12 +505,13 @@ struct Renderer::GlyphInstance {
 };
 
 struct Renderer::Gl {
-    static constexpr std::array<Attribute, 5> kBoxAttributes{{
+    static constexpr std::array<Attribute, 6> kBoxAttributes{{
         {1, 4, offsetof(BoxInstance, rect)},
         {2, 4, offsetof(BoxInstance, radii)},
         {3, 4, offsetof(BoxInstance, fill)},
         {4, 4, offsetof(BoxInstance, border_color)},
         {5, 2, offsetof(BoxInstance, params)},
+        {6, 4, offsetof(BoxInstance, fill_bottom)},
     }};
     static constexpr std::array<Attribute, 4> kGlyphAttributes{{
         {1, 4, offsetof(GlyphInstance, rect)},
@@ -922,6 +929,7 @@ void Renderer::draw_box(const Rect& rect, const BoxStyle& style) {
     const float border =
         style.border_width > 0.0F ? std::max(1.0F, snap(style.border_width, scale_)) : 0.0F;
     const Color fill = style.fill.premultiplied();
+    const Color bottom = style.fill_bottom.value_or(style.fill).premultiplied();
     const Color border_color = style.border.premultiplied();
     push_box({
         .rect = {x0, y0, x1 - x0, y1 - y0},
@@ -930,6 +938,7 @@ void Renderer::draw_box(const Rect& rect, const BoxStyle& style) {
         .fill = {fill.r, fill.g, fill.b, fill.a},
         .border_color = {border_color.r, border_color.g, border_color.b, border_color.a},
         .params = {border, 0.0F},
+        .fill_bottom = {bottom.r, bottom.g, bottom.b, bottom.a},
     });
 }
 

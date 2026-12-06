@@ -48,6 +48,8 @@ void Theme::set_desktop(std::optional<Desktop> desktop) {
 }
 
 std::optional<Color> Theme::accent() const {
+    if (active_source() == Source::custom)
+        return palette_.primary.with_alpha(1);
     if (active_source() == Source::file)
         return file_palette_->primary.with_alpha(1.0F);
     if (active_source() == Source::kde)
@@ -56,6 +58,8 @@ std::optional<Color> Theme::accent() const {
 }
 
 Theme::Source Theme::active_source() const {
+    if (colour_set_)
+        return Source::custom;
     if (source_ == Source::kde && kde_palette_)
         return Source::kde;
     if ((source_ == Source::automatic || source_ == Source::file) && file_palette_)
@@ -63,6 +67,32 @@ Theme::Source Theme::active_source() const {
     if ((source_ == Source::automatic || source_ == Source::desktop) && desktop_)
         return Source::desktop;
     return Source::builtin;
+}
+
+Palette Theme::source_palette(std::optional<bool> dark) const {
+    Palette result;
+    std::optional<Color> accent;
+    if (source_ == Source::kde && kde_palette_) {
+        result = *kde_palette_;
+        accent = result.primary;
+    } else if ((source_ == Source::automatic || source_ == Source::file) && file_palette_) {
+        result = *file_palette_;
+        accent = result.primary;
+    } else if ((source_ == Source::automatic || source_ == Source::desktop) && desktop_) {
+        result = desktop_palette(*desktop_);
+        accent = desktop_->accent;
+    }
+    return dark ? desktop_palette({.dark = *dark,
+                                   .accent = accent,
+                                   .high_contrast = desktop_ && desktop_->high_contrast})
+                : result;
+}
+
+void Theme::set_colour_set(std::optional<core::Config::ColourSet> set) {
+    if (colour_set_ == set)
+        return;
+    colour_set_ = std::move(set);
+    changed();
 }
 
 void Theme::set_source(Source source) {
@@ -81,6 +111,9 @@ void Theme::set_dark_override(std::optional<bool> dark) {
 
 void Theme::changed() {
     switch (active_source()) {
+        case Source::custom:
+            palette_ = colour_set_palette(*colour_set_);
+            break;
         case Source::kde:
             palette_ = *kde_palette_;
             break;

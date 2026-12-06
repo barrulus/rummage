@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <utility>
 
+#include "draw_helpers.hpp"
 #include "rummage/core/i18n.hpp"
 
 namespace rummage::views {
@@ -56,17 +57,9 @@ void TabBar::draw(ui::Renderer& renderer, const ui::Rect& bounds, const theme::P
         renderer.accessible(std::move(node), tab);
         const bool shown = i == active;
         const bool over = hovered_ && hovered_->index == i && hovered_->part != Part::add;
-        if (shown) {
-            renderer.draw_box(tab, {.fill = palette.surface,
-                                    .radius = {},
-                                    .border_width = 1.0F,
-                                    .border = palette.outline_variant});
-            // The tab opens onto the view below: no line under it.
-            renderer.fill_rect({tab.x + 1.0F, bounds.bottom() - 1.0F, tab.width - 2.0F, 1.0F},
-                               palette.surface);
-        } else if (over) {
-            renderer.draw_box(tab, {.fill = palette.surface_container, .radius = {}});
-        }
+        draw_glass_control(renderer, tab, palette, shown, over, true);
+        if (shown)
+            renderer.fill_rect({tab.x + 12, tab.bottom() - 3, tab.width - 24, 3}, palette.primary);
         const ui::Color text = shown || over ? palette.on_surface : palette.on_surface_variant;
         renderer.draw_text(titles[i], tab.x + kInset, top + ((height - kTextSize) / 2.0F) - 2.0F,
                            kTextSize, text, std::max(1.0F, close.x - (tab.x + kInset) - 4.0F));
@@ -93,9 +86,7 @@ void TabBar::draw(ui::Renderer& renderer, const ui::Rect& bounds, const theme::P
     add_node.name = std::string{i18n::tr("New Tab")};
     add_node.role = core::AccessibleRole::button;
     renderer.accessible(std::move(add_node), add_);
-    if (hovered_ && hovered_->part == Part::add) {
-        renderer.draw_box(add_, {.fill = palette.surface_container, .radius = {}});
-    }
+    draw_glass_control(renderer, add_, palette, false, hovered_ && hovered_->part == Part::add);
     const float arm = 12.0F;
     const float thick = 1.5F;
     const float cx = add_.x + (kAddSize / 2.0F);

@@ -76,6 +76,7 @@ std::string arguments(const std::vector<std::string>& argv) {
 SettingsDialog::SettingsDialog(core::WorkerPool& pool, std::function<void()> redraw)
     : pool_{pool},
       redraw_{std::move(redraw)},
+      colours_{redraw_, [this](const auto& edits) { return apply_edits(edits); }},
       choices_{redraw_},
       details_{redraw_, {}, "Settings details"},
       editors_{
@@ -147,6 +148,7 @@ void SettingsDialog::open(std::filesystem::path path, std::function<void()> open
 }
 
 void SettingsDialog::finish_close() {
+    colours_.cancel();
     choices_.close();
     editors_.discard();
     menus_.discard();
@@ -180,6 +182,10 @@ void SettingsDialog::maybe_close() {
 }
 
 void SettingsDialog::close() {
+    if (colours_.is_open()) {
+        colours_.cancel();
+        return;
+    }
     choices_.close();
     close_requested_ = true;
     if (valid_)
@@ -261,6 +267,9 @@ void SettingsDialog::populate(const core::ConfigResult& loaded) {
         "Literal argument array, e.g. [\"--title\", \"Files\"]", arguments(config.terminal.args),
         true);
 
+    add(1, "Theme", "appearance", "colour_set", "Colours and transparency",
+        i18n::mark("Select, preview, save and edit named colour sets"),
+        config.appearance.colour_set, false, {"", "Dark", "Light"});
     add(1, "Theme", "appearance", "palette_source", "Palette source",
         "Automatic, Desktop, Palette file, Built-in or KDE", config.appearance.palette_source,
         false, {"auto", "desktop", "file", "builtin", "kde"});
@@ -977,6 +986,8 @@ std::string SettingsDialog::choice_label(const Field& field, std::string_view va
     }
     if (field.key == "preview_position")
         return std::string{i18n::tr(value == "right" ? "Right side" : "Below Places")};
+    if (field.key == "colour_set")
+        return value.empty() ? std::string{i18n::tr("Follow palette source")} : std::string{value};
     if (field.key == "palette_source") {
         if (value == "auto")
             return std::string{i18n::tr("Automatic")};
@@ -1060,6 +1071,9 @@ std::string SettingsDialog::palette_status() const {
             source = i18n::tr("Desktop");
             break;
         case Source::automatic:
+        case Source::custom:
+            source = i18n::tr("Colour set");
+            break;
         case Source::builtin:
             source =
                 status.requested == Source::desktop ? i18n::tr("Built-in (desktop unavailable)")
@@ -1209,6 +1223,11 @@ void SettingsDialog::activate(std::string_view id, bool keyboard) {
         }
         if (id != "f" + std::to_string(i))
             continue;
+        if (field.key == "colour_set") {
+            colours_.open(accepted_config_.config.appearance,
+                          source_palette_ ? source_palette_() : last_palette_);
+            return;
+        }
         if (field.toggle()) {
             field.input.set_text(field.input.text() == "true" ? "false" : "true");
             commit(i);
@@ -1250,6 +1269,8 @@ void SettingsDialog::activate(std::string_view id, bool keyboard) {
 bool SettingsDialog::key(const ui::KeyEvent& event) {
     if (!open_)
         return false;
+    if (colours_.key(event))
+        return true;
     if (details_.key(event))
         return true;
     if (choices_.is_open()) {
@@ -1413,6 +1434,8 @@ bool SettingsDialog::key(const ui::KeyEvent& event) {
 }
 
 std::string SettingsDialog::copy_selection(bool cut) {
+    if (colours_.is_open())
+        return colours_.copy_selection(cut);
     if (details_.is_open())
         return details_.detail();
     if (!valid_ || !open_ || choices_.is_open())
@@ -1446,6 +1469,8 @@ std::string SettingsDialog::copy_selection(bool cut) {
 }
 
 ui::TextField* SettingsDialog::input_field() {
+    if (colours_.is_open())
+        return colours_.input_field();
     if (!open_ || choices_.is_open() || details_.is_open())
         return nullptr;
     if (focus_ == "search")
@@ -1461,6 +1486,10 @@ ui::TextField* SettingsDialog::input_field() {
 }
 
 void SettingsDialog::paste(std::string_view text) {
+    if (colours_.is_open()) {
+        colours_.paste(text);
+        return;
+    }
     if (!valid_ || !open_ || choices_.is_open() || details_.is_open())
         return;
     if (focus_ == "search") {
@@ -1489,6 +1518,8 @@ void SettingsDialog::paste(std::string_view text) {
 }
 
 ui::CursorShape SettingsDialog::cursor_at(float x, float y) const {
+    if (colours_.is_open())
+        return colours_.cursor_at(x, y);
     if (details_.is_open())
         return details_.clickable_at(x, y) ? ui::CursorShape::pointer : ui::CursorShape::standard;
     if (choices_.is_open())
@@ -1511,6 +1542,10 @@ ui::CursorShape SettingsDialog::cursor_at(float x, float y) const {
 }
 
 void SettingsDialog::pointer(const ui::PointerEvent& event) {
+    if (colours_.is_open()) {
+        colours_.pointer(event);
+        return;
+    }
     if (!open_)
         return;
     if (details_.is_open()) {
@@ -1980,6 +2015,8 @@ void SettingsDialog::draw(ui::Renderer& renderer, const ui::Rect& bounds,
     renderer.pop_clip();
     choices_.draw(renderer, bounds, palette);
     details_.draw(renderer, bounds, palette);
+    last_palette_ = palette;
+    colours_.draw(renderer, bounds);
 }
 
 void SettingsDialog::preview_effect(core::MotionEvent event) {

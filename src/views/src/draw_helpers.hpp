@@ -22,6 +22,10 @@ struct Entry;
 
 namespace rummage::views {
 
+// Accent-tinted glass body, reflection and rim, independent of background opacity.
+void draw_glass_control(ui::Renderer&, ui::Rect, const theme::Palette&, bool selected = false,
+                        bool hovered = false, bool tab = false, bool destructive = false);
+
 class Folder;
 class Thumbnails;
 struct ItemStyle;

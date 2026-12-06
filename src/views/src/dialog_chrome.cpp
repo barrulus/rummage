@@ -65,16 +65,15 @@ void draw_dialog_button(ui::Renderer& renderer, const ui::Rect& bounds,
     node.role = core::AccessibleRole::button;
     node.focused = focused;
     renderer.accessible(std::move(node), bounds);
-    const auto fill = style == DialogButton::primary       ? palette.primary
-                      : style == DialogButton::destructive ? palette.error
-                                                           : palette.surface_container_highest;
-    const auto ink = style == DialogButton::primary       ? palette.on_primary
-                     : style == DialogButton::destructive ? palette.on_error
-                                                          : palette.on_surface;
-    renderer.draw_box(bounds, {.fill = fill,
-                               .radius = ui::Corners::all(4),
-                               .border_width = focused ? 2.0F : 0.0F,
-                               .border = palette.on_surface});
+    const bool destructive = style == DialogButton::destructive;
+    draw_glass_control(renderer, bounds, palette, style != DialogButton::normal, focused, false,
+                       destructive);
+    if (focused)
+        renderer.draw_box(bounds.inset(2), {.fill = palette.surface.with_alpha(0),
+                                            .radius = ui::Corners::all(7),
+                                            .border_width = 1,
+                                            .border = palette.on_surface});
+    const auto ink = palette.on_surface;
     draw_button_text(renderer, label, bounds, ink);
 }
 

@@ -14,6 +14,7 @@
 #include "rummage/ui/icons.hpp"
 #include "rummage/ui/scrollbar.hpp"
 #include "rummage/ui/text_field.hpp"
+#include "rummage/views/colour_editor.hpp"
 #include "rummage/views/context_menu.hpp"
 #include "rummage/views/dialog_chrome.hpp"
 #include "rummage/views/error_dialog.hpp"
@@ -85,8 +86,9 @@ public:
     bool recording_shortcut() const { return editors_.recording(); }
 
     [[nodiscard]] InputComponent key_component() const {
-        return choices_.is_open() || (section_ == 4 && menus_.popup_open()) ? InputComponent::menu
-                                                                            : InputComponent::input;
+        return colours_.popup_open() || choices_.is_open() || (section_ == 4 && menus_.popup_open())
+                   ? InputComponent::menu
+                   : InputComponent::input;
     }
 
     const std::string& read_only_reason() const { return read_only_reason_; }
@@ -105,7 +107,9 @@ public:
     void jump_to_result(std::size_t field);
 
     // Reports applied state, independently of unsaved edits in this dialog.
-    void set_theme_status_handler(std::function<theme::Theme::Status()> status) {
+    void set_theme_status_handler(std::function<theme::Theme::Status()> status,
+                                  std::function<theme::Palette()> source_palette = {}) {
+        source_palette_ = std::move(source_palette);
         theme_status_ = std::move(status);
         if (open_)
             redraw_();
@@ -194,6 +198,9 @@ private:
     ui::Motion preview_motion_;
     ui::Motion::Clock::time_point preview_started_{};
     void draw_preview(ui::Renderer&, const ui::Rect&, const theme::Palette&, ui::IconSet&);
+    std::function<theme::Palette()> source_palette_;
+    theme::Palette last_palette_;
+    ColourEditor colours_;
     ContextMenu choices_;
     ErrorDialog details_;
     SettingsEditors editors_;

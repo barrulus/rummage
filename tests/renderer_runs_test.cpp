@@ -481,3 +481,35 @@ TEST_CASE("renderer: annular sectors keep transparent holes and wrap beyond a ha
         CHECK(glGetError() == GL_NO_ERROR);
     }
 }
+
+TEST_CASE("renderer: vertical gradients preserve direction, solid fills and rounded clipping") {
+    for (const float scale : {1.0F, 1.25F, 2.0F}) {
+        const auto size = static_cast<std::int32_t>(80 * scale);
+        const auto gl = offscreen(size, size);
+        if (!gl)
+            return;
+        ui::FontSystem fonts;
+        ui::Renderer renderer{fonts};
+        renderer.begin_frame(size, size, scale, ui::Color::rgb(0x000000));
+        renderer.draw_box({10, 10, 40, 60}, {.fill = ui::Color::rgb(0xFF0000),
+                                             .radius = ui::Corners::all(10),
+                                             .fill_bottom = ui::Color::rgb(0x0000FF)});
+        renderer.fill_rect({60, 10, 10, 60}, ui::Color::rgb(0x00FF00));
+        renderer.end_frame();
+        const auto sample = [&](float x, float y) {
+            std::array<std::uint8_t, 4> pixel{};
+            glReadPixels(static_cast<int>(x * scale), size - 1 - static_cast<int>(y * scale), 1, 1,
+                         GL_RGBA, GL_UNSIGNED_BYTE, pixel.data());
+            return pixel;
+        };
+        const auto top = sample(30, 15), bottom = sample(30, 65);
+        CHECK(top[0] > 220);
+        CHECK(top[2] < 35);
+        CHECK(bottom[2] > 220);
+        CHECK(bottom[0] < 35);
+        CHECK(sample(10, 10)[0] == 0);
+        CHECK(sample(65, 15)[1] == 255);
+        CHECK(sample(65, 65)[1] == 255);
+        CHECK(glGetError() == GL_NO_ERROR);
+    }
+}

@@ -13,21 +13,25 @@
 #include <vector>
 
 #include "rummage/core/config.hpp"
+#include "rummage/core/config_edit.hpp"
 #include "rummage/core/file.hpp"
 #include "rummage/theme/desktop.hpp"
 
 namespace rummage::theme {
 namespace {
 
-struct Role {
-    std::string_view name;
-    Color Palette::* member;
-};
+using Role = PaletteRole;
 
 constexpr std::array kRoles{
+    Role{"surface", &Palette::surface},
+    Role{"surface_container_high", &Palette::surface_container_high},
+    Role{"surface_container_highest", &Palette::surface_container_highest},
+    Role{"on_surface", &Palette::on_surface},
+    Role{"on_surface_variant", &Palette::on_surface_variant},
     Role{"primary", &Palette::primary},
-    Role{"on_primary", &Palette::on_primary},
     Role{"primary_container", &Palette::primary_container},
+    Role{"error", &Palette::error},
+    Role{"on_primary", &Palette::on_primary},
     Role{"on_primary_container", &Palette::on_primary_container},
     Role{"secondary", &Palette::secondary},
     Role{"on_secondary", &Palette::on_secondary},
@@ -37,21 +41,15 @@ constexpr std::array kRoles{
     Role{"on_tertiary", &Palette::on_tertiary},
     Role{"tertiary_container", &Palette::tertiary_container},
     Role{"on_tertiary_container", &Palette::on_tertiary_container},
-    Role{"error", &Palette::error},
     Role{"on_error", &Palette::on_error},
     Role{"error_container", &Palette::error_container},
     Role{"on_error_container", &Palette::on_error_container},
-    Role{"surface", &Palette::surface},
-    Role{"on_surface", &Palette::on_surface},
     Role{"surface_variant", &Palette::surface_variant},
-    Role{"on_surface_variant", &Palette::on_surface_variant},
     Role{"surface_dim", &Palette::surface_dim},
     Role{"surface_bright", &Palette::surface_bright},
     Role{"surface_container_lowest", &Palette::surface_container_lowest},
     Role{"surface_container_low", &Palette::surface_container_low},
     Role{"surface_container", &Palette::surface_container},
-    Role{"surface_container_high", &Palette::surface_container_high},
-    Role{"surface_container_highest", &Palette::surface_container_highest},
     Role{"outline", &Palette::outline},
     Role{"outline_variant", &Palette::outline_variant},
     Role{"shadow", &Palette::shadow},
@@ -226,6 +224,58 @@ PaletteResult load_palette(const std::filesystem::path& path) {
         return result;
     }
     return parse_palette(file.text, path.string());
+}
+
+std::span<const PaletteRole> palette_roles() { return kRoles; }
+
+std::string color_hex(Color c) {
+    const auto byte = [](float v) {
+        return static_cast<unsigned>(std::clamp(v, 0.0F, 1.0F) * 255 + 0.5F);
+    };
+    if (c.a < 1)
+        return std::format("#{:02X}{:02X}{:02X}{:02X}", byte(c.r), byte(c.g), byte(c.b), byte(c.a));
+    return std::format("#{:02X}{:02X}{:02X}", byte(c.r), byte(c.g), byte(c.b));
+}
+
+Palette colour_set_palette(const core::Config::ColourSet& set) {
+    std::string text = std::string{"mode = "} + (set.dark ? "'dark'" : "'light'") + "\n[colors]\n";
+    for (const auto& [key, value] : set.colors)
+        text += core::quote_config_string(key) + " = " + core::quote_config_string(value) + "\n";
+    return parse_palette(text, "colour set").palette;
+}
+
+core::Config::ColourSet capture_colour_set(const Palette& palette, float opacity) {
+    core::Config::ColourSet set{.dark = palette.dark, .opacity = opacity};
+    for (const auto& role : kRoles)
+        set.colors[role.name] = color_hex(palette.*role.member);
+    return set;
+}
+
+std::optional<core::Config::ColourSet> selected_colour_set(
+    const core::Config::Appearance& appearance) {
+    if (appearance.colour_set == "Dark" || appearance.colour_set == "Light")
+        return core::Config::ColourSet{.dark = appearance.colour_set == "Dark"};
+    const auto found = appearance.colour_sets.find(appearance.colour_set);
+    return found == appearance.colour_sets.end() ? std::nullopt : std::optional{found->second};
+}
+
+std::string serialize_colour_sets(const std::map<std::string, core::Config::ColourSet>& sets) {
+    std::string out = "{";
+    for (const auto& [name, set] : sets) {
+        if (out.size() > 1)
+            out += ", ";
+        out += core::quote_config_string(name) + " = { dark = " + (set.dark ? "true" : "false") +
+               std::format(", opacity = {:g}, colors = {{", set.opacity);
+        bool first = true;
+        for (const auto& [key, value] : set.colors) {
+            if (!first)
+                out += ", ";
+            first = false;
+            out += core::quote_config_string(key) + " = " + core::quote_config_string(value);
+        }
+        out += "} }";
+    }
+    return out + "}";
 }
 
 }  // namespace rummage::theme

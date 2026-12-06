@@ -734,12 +734,14 @@ int main(int argc, char** argv) {
         theme.watch(loop);
         const auto apply_theme = [&](const core::Config::Appearance& appearance) {
             using Source = theme::Theme::Source;
+            theme.set_colour_set(theme::selected_colour_set(appearance));
             theme.set_source(appearance.palette_source == "desktop"   ? Source::desktop
                              : appearance.palette_source == "file"    ? Source::file
                              : appearance.palette_source == "kde"     ? Source::kde
                              : appearance.palette_source == "builtin" ? Source::builtin
                                                                       : Source::automatic);
-            theme.set_dark_override(appearance.color_scheme == "system"
+            theme.set_dark_override(theme::selected_colour_set(appearance).has_value() ||
+                                            appearance.color_scheme == "system"
                                         ? std::nullopt
                                         : std::optional<bool>{appearance.color_scheme == "dark"});
         };
@@ -1417,7 +1419,14 @@ int main(int argc, char** argv) {
                         opener->set_default_and_open(directory, std::move(files),
                                                      std::move(app_id));
                     });
-                columns->settings_dialog().set_theme_status_handler([&] { return theme.status(); });
+                columns->settings_dialog().set_theme_status_handler(
+                    [&] { return theme.status(); },
+                    [&] {
+                        return theme.source_palette(
+                            config.appearance.color_scheme == "system"
+                                ? std::nullopt
+                                : std::optional<bool>{config.appearance.color_scheme == "dark"});
+                    });
                 columns->set_settings_handler(
                     config_path,
                     [&] {
@@ -1893,7 +1902,14 @@ int main(int argc, char** argv) {
             auto lifetime = std::make_shared<rummage::app::WindowLifetime>();
             views::PropertiesDialog properties{pool, mime, [&] { window.request_redraw(); }};
             views::SettingsDialog preferences{pool, [&] { window.request_redraw(); }};
-            preferences.set_theme_status_handler([&] { return theme.status(); });
+            preferences.set_theme_status_handler(
+                [&] { return theme.status(); },
+                [&] {
+                    return theme.source_palette(
+                        config.appearance.color_scheme == "system"
+                            ? std::nullopt
+                            : std::optional<bool>{config.appearance.color_scheme == "dark"});
+                });
             preferences.set_system_reduced(portal->appearance().reduced_motion);
             properties.set_copy_handler([&](std::string text) {
                 clipboard.offer({{"text/plain;charset=utf-8", text}, {"text/plain", text}},
