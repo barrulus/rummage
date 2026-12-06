@@ -126,6 +126,13 @@ Restart the frontend or log in again. Restart applications which cached their po
 Only applications that use the file-chooser portal will use rummage; an application's own
 built-in dialog remains its own.
 
+## Custom configuration
+
+Run the backend with `rummage --config /absolute/path/to/config.toml --portal` to
+use a custom configuration for its picker windows. Each picker receives the same
+config path. For automatic activation, include these arguments in the `Exec=` line
+of `org.freedesktop.impl.portal.desktop.rummage.service`.
+
 ## Try without changing desktop defaults
 
 Run in a Wayland session:
