@@ -16,7 +16,7 @@ class WorkflowGateTest(unittest.TestCase):
         return set(match[1].strip('[]').replace(',', ' ').split()) if match else set()
 
     def test_every_package_job_requires_successful_tests(self):
-        for job in ('nix', 'void', 'native'):
+        for job in ('nix', 'native'):
             with self.subTest(job=job):
                 self.assertIn('tests', self.dependencies(job))
                 header = self.jobs[job].split('    steps:', 1)[0]

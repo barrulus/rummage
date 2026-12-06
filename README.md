@@ -85,11 +85,10 @@ unsigned Linux x86_64 snapshots, updated after all checks pass on `main`.
 | Fedora 45 | [RPM](https://github.com/barrulus/rummage/releases/download/development/rummage-fedora45-x86_64.rpm) |
 | Arch Linux | [Package](https://github.com/barrulus/rummage/releases/download/development/rummage-arch-x86_64.pkg.tar.zst) |
 | openSUSE Tumbleweed | [RPM](https://github.com/barrulus/rummage/releases/download/development/rummage-tumbleweed-x86_64.rpm) |
-| Void glibc | [XBPS bundle](https://github.com/barrulus/rummage/releases/download/development/rummage-void-glibc-x86_64.tar.gz) |
 
 Video and PDF previews are included in the standard package, with switches in
 Settings. Font specimens (`rummage-font`) and
-model previews (`rummage-model`) are optional packages; the Void bundle includes them.
+model previews (`rummage-model`) are optional packages.
 
 Follow the [installation and checksum instructions](https://github.com/barrulus/rummage/blob/main/docs/install.md#development-downloads).
 Use the package for your exact distribution. For Nix, use

@@ -101,8 +101,8 @@ def main():
         errors.append("Missing download page")
     else:
         packages = [url for url in downloads.links if "/releases/download/development/" in url]
-        if len(set(packages)) != 5:
-            errors.append("Download page must link to all five distribution packages")
+        if len(set(packages)) != 4:
+            errors.append("Download page must link to all four distribution packages")
     for required in ("CNAME", ".nojekyll", "docs/config.example.toml", "404.html"):
         if not (root / required).is_file():
             errors.append(f"Missing deployment asset: {required}")
@@ -112,7 +112,7 @@ def main():
         print("\n".join(errors), file=sys.stderr)
         return 1
     print(f"Site checks passed: {len(pages)} HTML pages, {checked} internal links/assets, "
-          f"{len(index)} searchable guides, and five distribution downloads.")
+          f"{len(index)} searchable guides, and four distribution downloads.")
     return 0
 
 

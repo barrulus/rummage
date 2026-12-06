@@ -8,11 +8,11 @@ start CI. To validate a branch before merging, use **Actions → Build, test and
 → Run workflow** and select the branch, or run `gh workflow run ci.yml --ref BRANCH`.
 Manual dispatch is available for every branch. It currently validates **x86_64 Linux with glibc**. The flake still
 exposes aarch64 packages, but this workflow does not claim to build or run them. Debian 13,
-Fedora 45, Arch Linux and openSUSE Tumbleweed are also built as native packages. Void musl, older Debian/Ubuntu
+Fedora 45, Arch Linux and openSUSE Tumbleweed are also built as native packages. Void Linux, older Debian/Ubuntu
 releases, other RPM distributions and signed/stable releases are outside the validated scope.
 
 All package jobs wait for the **Tests and lint** job to pass. This includes manual
-Tumbleweed-only runs. A test or lint failure skips Nix, Void and every native package
+Tumbleweed-only runs. A test or lint failure skips Nix and every native package
 build. After the gate passes, package jobs run in parallel and retain their separate
 installation and smoke checks.
 
@@ -35,9 +35,10 @@ python3 scripts/ci/preflight.py lint website tests
 python3 scripts/ci/preflight.py lint website tests nix
 # Website and all six build environments, including fresh native-package installation.
 python3 scripts/ci/preflight.py all
-# Reproduce one native job, or select several explicitly.
-python3 scripts/ci/preflight.py void
+# Reproduce native jobs.
 python3 scripts/ci/preflight.py deb rpm arch tumbleweed
+# Optional local Void build (not part of hosted CI).
+python3 scripts/ci/preflight.py void
 ```
 
 With no targets, the runner selects `all`, including the generated website gate
@@ -170,8 +171,8 @@ closure; copying only the executable omits its `/nix/store` dependencies.
 
 ## Void Linux
 
-The `Void glibc package and clean install` job uses Docker and Void's `xbps-src`. It packages
-**the exact committed checkout**, either the main push or manually selected branch head.
+Void is no longer built or published by hosted CI. The optional local builder uses Docker
+and Void's `xbps-src` to package **the exact committed checkout**.
 It does not fetch upstream's v0.5.0 and mistake that build for a test of this fork.
 The template uses Void's `libassimp-devel` for model previews and `libvterm-devel`
 for the embedded terminal.
@@ -204,12 +205,11 @@ The script:
 5. Checks package integrity and linked libraries, validates installed resources and config,
    then installs the compositor/test fixtures and performs the headless Wayland launch.
 
-To share a Void build, download its artifact ZIP from a successful GitHub Actions run and
-send the ZIP. The recipient should extract it, enter `void-package/`, and keep the entire `packages/` directory
-together, including the repository index.
+To share a local Void build, archive the output directory and keep the entire `packages/`
+directory together, including the repository index.
 
 The artifact contains the `.xbps` and repository index in `packages/`, the effective
-template, `source.json`, and the workflow build log. On a Void machine, install a downloaded
+template and `source.json`. On a Void machine, install a downloaded
 snapshot with:
 
 ```sh
@@ -329,7 +329,7 @@ A second, fresh container installs the resulting package with pacman or zypper. 
 package integrity, shared-library dependencies, installed assets and a rendered window under
 headless Weston. Test fixtures are installed after the runtime dependency checks. The complete
 unit suite runs in the Tests and lint gate. Both jobs must pass before any development downloads are
-published, and the release preparer requires all five native package identities to match.
+published, and the release preparer requires all four native package identities to match.
 
 The README provides stable links; [installation](../docs/install.md#development-downloads)
 provides the distribution-specific commands. Arch and Tumbleweed users should
@@ -340,9 +340,9 @@ allows the unsigned local RPM without changing global signature settings.
 ## Automatic development downloads
 
 The README has stable links to the `development` prerelease and fixed asset names. Once all
-checks succeed, `prepare-downloads.py` checks that all five package artifacts identify the
-same source commit and checksum. It selects only the main installable packages, bundles the Debian source package and Void package
-with its repository index, and adds the source archive, `source.json` and `SHA256SUMS`.
+checks succeed, `prepare-downloads.py` checks that all four package artifacts identify the
+same source commit and checksum. It selects only the main installable packages, bundles
+the Debian source package, and adds the source archive, `source.json` and `SHA256SUMS`.
 Release download links and the installation-guide link are copied from the marked README
 section, so they stay in sync. Keep both development-downloads marker comments intact.
 Preparation runs on manually selected branches too; the prepared bundle is available as a workflow artifact.
@@ -371,7 +371,7 @@ an official distribution repository, or packages for untested distributions such
 A push to `main` first looks for a successful manual branch run of this workflow
 whose tested checkout has the **same complete Git tree** as main. Commit IDs may
 differ after a merge or squash. The lookup verifies that the tested commit is the
-manual run's head, the test gate, all six package jobs and download preparation
+manual run's head, the test gate, all five package jobs and download preparation
 passed, and the test-result, prepared-download and Nix-closure artifacts remain
 available. It searches the latest 30 successful manual runs, excluding main runs.
 Lookup errors, expired/missing artifacts or a different tree fall back to the
@@ -428,7 +428,7 @@ permissions, pinned action commits, and only `push` (restricted to `main`) and
 publication job has `contents: write`, using the built-in GitHub token; no extra secret is
 needed for GitHub release publication. Cachix uploads separately require `CACHIX_AUTH_TOKEN`
 as described above. The publication job runs exclusively on pushes to `main` or manual runs targeting `main`, after all
-test gate, six package jobs and download preparation pass, either in this run or in the verified
+test gate, five package jobs and download preparation pass, either in this run or in the verified
 identical-tree manual branch run. It never commits to a branch. `actions: read` permits lookup
 and download of that run's artifacts.
 
@@ -436,7 +436,6 @@ After a successful run, configure a branch ruleset for `main` requiring these ch
 
 - `Tests and lint`
 - `Nix packages and installed checks`
-- `Void glibc package and clean install`
 - `Debian 13 package and clean install`
 - `Fedora 45 package and clean install`
 - `Arch Linux package and clean install`
@@ -444,8 +443,8 @@ After a successful run, configure a branch ruleset for `main` requiring these ch
 
 Package artifacts are retained for 14 days. Neither a passing container check nor a headless
 window proves integration with every compositor, GPU, removable drive, or desktop portal
-configuration. Those remain real-desktop checks before release. Native ARM runners, Void
-musl compatibility, additional distribution recipes, and signed release artifacts
+configuration. Those remain real-desktop checks before release. Native ARM runners, hosted Void
+builds, additional distribution recipes, and signed release artifacts
 can be added separately without weakening these required checks.
 
 ## Native PDF previews

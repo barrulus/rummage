@@ -42,7 +42,7 @@ not check remote release availability or replace desktop/mobile browser review.
   derives titles, and removes the GitHub-only navigation row during rendering.
 - `layouts/_markup/`: maps repository-relative links to website pages, keeps
   source/contributor references on GitHub, and makes wide tables scrollable.
-- `layouts/downloads.html`: derives all five package links and installation
+- `layouts/downloads.html`: derives all four package links and installation
   commands from the development download table in `docs/install.md`.
 
 Edit existing guides in `docs/`, not in `website/`. To publish a new guide, add

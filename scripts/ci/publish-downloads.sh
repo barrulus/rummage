@@ -20,7 +20,7 @@ files=(rummage-model-debian13-amd64.deb rummage-model-fedora45-x86_64.rpm
        rummage-font-arch-x86_64.pkg.tar.zst rummage-font-tumbleweed-x86_64.rpm
        rummage-debian13-amd64.deb rummage-fedora45-x86_64.rpm
        rummage-arch-x86_64.pkg.tar.zst rummage-tumbleweed-x86_64.rpm
-       rummage-void-glibc-x86_64.tar.gz rummage-source.tar.gz rummage-debian-source.tar.gz source.json SHA256SUMS)
+       rummage-source.tar.gz rummage-debian-source.tar.gz source.json SHA256SUMS)
 for file in "${files[@]}"; do test -s "$assets/$file"; done
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
