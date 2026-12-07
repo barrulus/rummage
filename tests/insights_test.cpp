@@ -897,7 +897,7 @@ TEST_CASE("insights: native language graph, embedded files, options and resume")
     CHECK_FALSE(dialog.rows().empty());
     draw("languages-partial");
     fs::remove(dir.path / "broken.py");
-    dir.write("interpolation.py", "value = f\"{1}\"\n");
+    dir.write("interpolation.cs", "var value = $\"hello {name}\";\n");
     dialog.refresh();
     REQUIRE(until(loop, [&] { return !dialog.loading(); }));
     CHECK_FALSE(dialog.code_report()->complete());
@@ -905,7 +905,7 @@ TEST_CASE("insights: native language graph, embedded files, options and resume")
     CHECK(rummage::platform::code_status(*dialog.code_report()).find("unsupported source syntax") !=
           std::string::npos);
     draw("languages-unsupported-syntax");
-    fs::remove(dir.path / "interpolation.py");
+    fs::remove(dir.path / "interpolation.cs");
     dialog.refresh();
     REQUIRE(until(loop, [&] { return !dialog.loading(); }));
     CHECK(dialog.code_report()->complete());

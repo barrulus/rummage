@@ -23,7 +23,7 @@ strings.cmake 4 2 0 complete
 strings.json 3 0 1 complete
 embedded.html 8 2 0 complete
 embedded.md 3 7 1 complete
-fstring.py 0 0 0 syntax
+fstring.py 14 1 0 complete
 interpolation.cs 0 0 0 syntax
 heredoc.rb 0 0 0 syntax
 percent.rb 0 0 0 syntax

@@ -64,6 +64,22 @@ TEST_CASE("source stats: independently labelled lexical audit") {
     CHECK(cases == 41);
 }
 
+TEST_CASE("source stats: python f-strings tolerate same-quote nesting (PEP 701)") {
+    const TempDir dir;
+    // Same-quote nesting is only valid from Python 3.12, so these lines are not
+    // part of the ast-validated corpus. They must still be counted without omitting
+    // the file, because the inner quotes belong to the interpolation expression.
+    dir.write("nested.py",
+              "a = f\"{d[\"key\"]}\"\n"
+              "b = f\"{f\"{y}\"}\"\n"
+              "c = f\"{ {'x': 1}['x'] }\"\n");
+    const auto report = scan_code(dir.path);
+    REQUIRE(report.complete());
+    CHECK(report.files == 1);
+    CHECK(report.total == CodeCounts{3, 0, 0});
+    invariant(report);
+}
+
 TEST_CASE("source stats: dense escapes and plain scalar quotes on long lines") {
     const TempDir dir;
     // Each quoted line is just below the 1 MiB limit. Independent searches for

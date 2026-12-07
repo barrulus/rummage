@@ -20,6 +20,10 @@ functions and arrows; shift operators must not trigger JSX detection.
 jumps.js: newline-terminated break/continue/debugger statements before regexes.
 templates.js: comments inside nested template expression bodies versus string text.
 controls.py: a literal ESC byte in a valid string is not binary.
+fstring.py: replacement fields with nested quotes, doubled braces, format
+specs with nested widths, raw and nested f-strings, and a multiline f-string
+whose text contains a '#'. Same-quote nesting (PEP 701, Python 3.12+) is covered
+separately by code_report_test.cpp rather than this ast-validated corpus.
 quotes.toml: four/five closing quotes retain one/two literal quotes.
 scalars.yaml: plain quotes/pipes versus explicit/inferred block indentation.
 quotes.sql: E-string escapes, dollar tags and nested comments.

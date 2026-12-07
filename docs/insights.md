@@ -161,7 +161,9 @@ Markdown prose and fence markers count as comments. Python docstrings are string
 and count as code. Hard-linked filenames count separately; symlinks are not followed.
 
 The streaming lexer recognizes line/block comments, escaped quoted strings,
-C++ raw strings, Rust raw strings and nested comments, Python triple strings,
+C++ raw strings, Rust raw strings and nested comments, Python triple strings and
+f-strings (replacement fields with nested quotes, doubled braces, format specs
+with nested widths and nested f-strings),
 Java text blocks, C# verbatim/raw strings, Go backticks, JavaScript templates,
 Nix indented strings and nested interpolation expressions, shell escaped words,
 ANSI-C quotes and quoted/escaped heredoc delimiters (including `<<-`, continued
@@ -186,7 +188,7 @@ not evaluate preprocessors or macros. The following detected constructs omit the
 **whole physical file**, including embedded groups, and mark the result **partial**
 with “unsupported source syntax”:
 
-- Python formatted strings; C# interpolated strings.
+- C# interpolated strings.
 - Shell command substitution (`$(` or backticks), including inside double quotes.
   This conservative check also excludes arithmetic expansions beginning `$((`.
 - Ruby heredocs/`<<`, percent literals, regex/division `/`, backticks and string

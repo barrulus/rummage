@@ -46,7 +46,7 @@ struct Lexer {
     const Language* language;
     std::string end, block_end;
     unsigned block_depth{0};
-    bool escaped{false}, verbatim{false}, raw{false}, multiline{false};
+    bool escaped{false}, verbatim{false}, raw{false}, multiline{false}, fstring{false};
     bool backslash_verbatim{false}, lua_space_escape{false}, yaml_pending{false};
     bool continued_comment{false}, in_tag{false}, limited{false}, unsupported{false};
     bool shell_word{false}, shell_continued{false}, ruby_comment{false};
@@ -60,7 +60,7 @@ struct Lexer {
 
     struct Interpolation {
         std::string end;
-        bool raw, verbatim, multiline;
+        bool raw, verbatim, multiline, fstring{false};
         unsigned braces{0};
     };
 

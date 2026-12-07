@@ -593,7 +593,7 @@ CodeCounts Lexer::line(std::string_view text) {
         unsupported = true;  // Unicode escape preprocessing can introduce comments/newlines.
     if (syntax == Syntax::js)
         return javascript_line(text);
-    CharSearch quotes, escapes, dollars, backticks, hashes;
+    CharSearch quotes, escapes, dollars, backticks, hashes, open_braces, close_braces;
     const bool continuation = shell_continued;
     shell_continued = false;
     if (!continuation)
@@ -653,7 +653,7 @@ CodeCounts Lexer::line(std::string_view text) {
         return stripped.empty() ? CodeCounts{0, 0, 1} : CodeCounts{0, 1, 0};
     if (syntax == Syntax::json)
         return stripped.empty() ? CodeCounts{0, 0, 1} : CodeCounts{1, 0, 0};
-    bool code = false, comment = false;
+    bool code = false, comment = false, python_fstring = false;
     if (continued_comment) {
         continued_comment = text.ends_with('\\');
         return stripped.empty() ? CodeCounts{0, 0, 1} : CodeCounts{0, 1, 0};
@@ -704,6 +704,10 @@ CodeCounts Lexer::line(std::string_view text) {
                 auto next = quotes.find(text, end.front(), i);
                 if (!raw && (!verbatim || backslash_verbatim))
                     next = std::min(next, escapes.find(text, '\\', i));
+                if (fstring) {
+                    next = std::min(next, open_braces.find(text, '{', i));
+                    next = std::min(next, close_braces.find(text, '}', i));
+                }
                 if (syntax == Syntax::nix)
                     next = std::min(next, dollars.find(text, '$', i));
                 if (syntax == Syntax::shell && end != "'") {
@@ -721,6 +725,17 @@ CodeCounts Lexer::line(std::string_view text) {
             }
             if (escaped) {
                 escaped = false;
+                ++i;
+            } else if (fstring && (rest.starts_with("{{") || rest.starts_with("}}"))) {
+                i += 2;  // Doubled braces are literal text in an f-string.
+            } else if (fstring && text[i] == '{') {
+                if (interpolations.size() == 256) {
+                    limited = true;
+                    break;
+                }
+                interpolations.push_back({end, raw, verbatim, multiline, fstring});
+                end.clear();
+                fstring = false;
                 ++i;
             } else if (syntax == Syntax::nix && rest.starts_with("${")) {
                 if (interpolations.size() == 256) {
@@ -757,6 +772,7 @@ CodeCounts Lexer::line(std::string_view text) {
                 if (end == "]]>")
                     in_tag = false;
                 end.clear();
+                fstring = false;
             } else if (!raw && (!verbatim || backslash_verbatim) && text[i] == '\\') {
                 escaped = true;
                 ++i;
@@ -818,6 +834,7 @@ CodeCounts Lexer::line(std::string_view text) {
                     raw = frame.raw;
                     verbatim = frame.verbatim;
                     multiline = frame.multiline;
+                    fstring = frame.fstring;
                     interpolations.pop_back();
                 }
                 ++i;
@@ -862,15 +879,16 @@ CodeCounts Lexer::line(std::string_view text) {
               std::string_view{"qQwWiIrxs"}.find(rest[1]) != std::string_view::npos &&
               !identifier(rest[2]))))
             unsupported = true;
-        // These interpolating grammars are not yet modeled; report the file partial
-        // rather than pretending that nested quotes belong to the outer string.
+        // Python f-strings interpolate {…} expressions whose nested quotes and
+        // replacement fields belong inside the braces. Mark the prefix so string
+        // entry can track those braces instead of omitting the whole file.
         if (syntax == Syntax::python) {
             auto prefix = rest.substr(0, std::min(std::size_t{3}, rest.size()));
             const auto quote = prefix.find_first_of("\"'");
             if (quote != prefix.npos && quote > 0) {
                 const auto letters = lower(prefix.substr(0, quote));
                 if (letters == "f" || letters == "fr" || letters == "rf")
-                    unsupported = true;
+                    python_fstring = true;
             }
         }
         if (syntax == Syntax::csharp && (rest.starts_with("$\"") || rest.starts_with("$@\"") ||
@@ -1039,6 +1057,8 @@ CodeCounts Lexer::line(std::string_view text) {
             end = std::string(length, text[i]);
             multiline = true;
             raw = syntax == Syntax::csharp || (syntax == Syntax::toml && text[i] == '\'');
+            fstring = syntax == Syntax::python && python_fstring;
+            python_fstring = false;
             i += length;
             continue;
         }
@@ -1064,6 +1084,8 @@ CodeCounts Lexer::line(std::string_view text) {
                   (syntax == Syntax::go && text[i] == '`') ||
                   ((syntax == Syntax::shell || syntax == Syntax::toml) && text[i] == '\'');
             verbatim = syntax == Syntax::sql || (syntax == Syntax::yaml && text[i] == '\'');
+            fstring = syntax == Syntax::python && python_fstring;
+            python_fstring = false;
             ++i;
             continue;
         }
@@ -1074,8 +1096,10 @@ CodeCounts Lexer::line(std::string_view text) {
         return {0, 0, 1};
     if (syntax == Syntax::shell && !end.empty())
         shell_continued = true;
-    if (!multiline && !escaped && !lua_space_escape)
+    if (!multiline && !escaped && !lua_space_escape) {
         end.clear();
+        fstring = false;
+    }
     escaped = false;
     return code ? CodeCounts{1, 0, 0} : comment ? CodeCounts{0, 1, 0} : CodeCounts{0, 0, 1};
 }
