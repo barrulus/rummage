@@ -166,6 +166,8 @@ f-strings (replacement fields with nested quotes, doubled braces, format specs
 with nested widths and nested f-strings),
 Java text blocks, C# verbatim/raw strings, Go backticks, JavaScript templates,
 Nix indented strings and nested interpolation expressions, shell escaped words,
+command substitution and arithmetic expansion (`$(` and `$((`, with nested
+substitutions, subshells and quoting),
 ANSI-C quotes and quoted/escaped heredoc delimiters (including `<<-`, continued
 commands, joined unquoted body lines and multiple pending heredocs), YAML block
 scalars with explicit/inferred indentation, TOML multiline strings with four/five
@@ -189,8 +191,8 @@ not evaluate preprocessors or macros. The following detected constructs omit the
 with “unsupported source syntax”:
 
 - C# interpolated strings.
-- Shell command substitution (`$(` or backticks), including inside double quotes.
-  This conservative check also excludes arithmetic expansions beginning `$((`.
+- Shell backtick command substitution (`` `...` ``), including inside double quotes.
+  Parenthesized `$(` substitution and `$((` arithmetic expansion are recognized.
 - Ruby heredocs/`<<`, percent literals, regex/division `/`, backticks and string
   interpolation. The `<<` and `/` checks deliberately also exclude ordinary shifts
   and division because their string/regex interpretations need more grammar.

@@ -64,7 +64,17 @@ struct Lexer {
         unsigned braces{0};
     };
 
+    // Shell $() command substitution and $(( )) arithmetic expansion. `depth`
+    // counts open parentheses so nested substitutions, subshells and grouped
+    // arithmetic close at the matching delimiter.
+    struct ShellSubstitution {
+        std::string end;
+        bool raw, verbatim, multiline;
+        unsigned depth{0};
+    };
+
     std::vector<Interpolation> interpolations;
+    std::vector<ShellSubstitution> shell_subs;
     enum class JsKind {
         paren,
         control,

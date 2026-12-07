@@ -80,6 +80,23 @@ TEST_CASE("source stats: python f-strings tolerate same-quote nesting (PEP 701)"
     invariant(report);
 }
 
+TEST_CASE("source stats: shell command substitution tracks nesting and comments") {
+    const TempDir dir;
+    dir.write("subst.sh",
+              "echo $(echo hi)#notcomment\n"
+              "echo $(echo hi) # comment\n"
+              "x=$(echo first\n"
+              "  second)\n"
+              "y=$(printf '%s' '# not comment')\n");
+    const auto report = scan_code(dir.path);
+    REQUIRE(report.complete());
+    CHECK(report.files == 1);
+    // A line with both code and a comment counts as code, so only the '#' after
+    // a word boundary is a real comment; the mid-word '#' and quoted '#' are text.
+    CHECK(report.total == CodeCounts{5, 0, 0});
+    invariant(report);
+}
+
 TEST_CASE("source stats: dense escapes and plain scalar quotes on long lines") {
     const TempDir dir;
     // Each quoted line is just below the 1 MiB limit. Independent searches for

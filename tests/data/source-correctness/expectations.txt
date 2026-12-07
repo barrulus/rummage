@@ -33,8 +33,8 @@ markup.jsx 0 0 0 syntax
 markup.tsx 0 0 0 syntax
 unicode_sets.js 0 0 0 syntax
 split.c 0 0 0 syntax
-substitution.sh 0 0 0 syntax
-unquoted-substitution.sh 0 0 0 syntax
+substitution.sh 3 0 0 complete
+unquoted-substitution.sh 4 0 0 complete
 regexp.rb 0 0 0 syntax
 interpolation.rb 0 0 0 syntax
 embedded-unicode.md 0 0 0 syntax

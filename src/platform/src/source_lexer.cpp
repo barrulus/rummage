@@ -745,8 +745,16 @@ CodeCounts Lexer::line(std::string_view text) {
                 interpolations.push_back({end, raw, verbatim, multiline});
                 end.clear();
                 i += 2;
-            } else if (syntax == Syntax::shell && end != "'" &&
-                       (rest.starts_with("$(") || rest.starts_with('`'))) {
+            } else if (syntax == Syntax::shell && end != "'" && rest.starts_with("$(")) {
+                if (shell_subs.size() == 256) {
+                    limited = true;
+                    break;
+                }
+                const bool arithmetic = rest.starts_with("$((");
+                shell_subs.push_back({end, raw, verbatim, multiline, arithmetic ? 2U : 1U});
+                end.clear();
+                i += arithmetic ? 3 : 2;
+            } else if (syntax == Syntax::shell && end != "'" && rest.starts_with('`')) {
                 unsupported = true;
                 break;
             } else if (syntax == Syntax::ruby && end == "\"" && rest.starts_with("#{")) {
@@ -842,7 +850,40 @@ CodeCounts Lexer::line(std::string_view text) {
             }
         }
         if (syntax == Syntax::shell) {
-            if (rest.starts_with("$(") || rest.starts_with('`'))
+            if (!shell_subs.empty()) {
+                if (text[i] == '(') {
+                    ++shell_subs.back().depth;
+                    shell_word = false;
+                    ++i;
+                    continue;
+                }
+                if (text[i] == ')') {
+                    auto& frame = shell_subs.back();
+                    const bool closing = --frame.depth == 0;
+                    if (closing) {
+                        end = std::move(frame.end);
+                        raw = frame.raw;
+                        verbatim = frame.verbatim;
+                        multiline = frame.multiline;
+                        shell_subs.pop_back();
+                    }
+                    shell_word = closing;
+                    ++i;
+                    continue;
+                }
+            }
+            if (rest.starts_with("$(")) {
+                if (shell_subs.size() == 256) {
+                    limited = true;
+                    break;
+                }
+                const bool arithmetic = rest.starts_with("$((");
+                shell_subs.push_back({std::string{}, false, false, false, arithmetic ? 2U : 1U});
+                shell_word = true;
+                i += arithmetic ? 3 : 2;
+                continue;
+            }
+            if (rest.starts_with('`'))
                 unsupported = true;
             if (text[i] == '\\') {
                 if (i + 1 == text.size()) {

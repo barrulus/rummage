@@ -15,6 +15,10 @@ identifiers.nix: apostrophes are identifier characters, not string delimiters.
 interpolation.nix: escaped indented interpolation, nested strings and comments.
 escaped.sh: escaped quote/hash, continued word and ANSI-C quoting.
 heredoc.sh: joined unquoted delimiter, quoted body and continued opening command.
+substitution.sh: command substitution inside double quotes, including nested
+substitutions and quoted '#' text.
+unquoted-substitution.sh: unquoted substitution, arithmetic expansion, and
+arithmetic containing a nested command substitution.
 regexp.js: regex after control parentheses/blocks, division after calls/objects,
 functions and arrows; shift operators must not trigger JSX detection.
 jumps.js: newline-terminated break/continue/debugger statements before regexes.
