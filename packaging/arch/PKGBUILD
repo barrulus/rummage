@@ -22,8 +22,7 @@ build() {
 }
 
 package_rummage() {
-    optdepends=('tokei: source language and line statistics'
-                'rummage-font: font specimens' 'rummage-model: 3D model previews')
+    optdepends=('rummage-font: font specimens' 'rummage-model: 3D model previews')
     conflicts=('rummage-photos' 'rummage-media' 'rummage-pdf' 'rummage-previews')
     replaces=('rummage-photos' 'rummage-media' 'rummage-pdf' 'rummage-previews')
     DESTDIR="$pkgdir" cmake --install build --component Unspecified

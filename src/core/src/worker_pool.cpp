@@ -1,6 +1,7 @@
 #include "rummage/core/worker_pool.hpp"
 
 #include <algorithm>
+#include <exception>
 
 #include "rummage/core/log.hpp"
 #include "rummage/core/memory.hpp"
@@ -60,6 +61,81 @@ WorkerPool& WorkerPool::thumbnail_cache_lane() {
     if (!thumbnail_cache_lane_)
         thumbnail_cache_lane_ = std::make_unique<WorkerPool>(loop_, 1);
     return *thumbnail_cache_lane_;
+}
+
+void WorkerPool::parallel_for(Priority priority, std::size_t count, std::size_t concurrency,
+                              const CancelToken& token, std::function<void(std::size_t)> work) {
+    concurrency = std::min({std::max(std::size_t{1}, concurrency), count, thread_count()});
+    if (concurrency <= 1) {
+        for (std::size_t i = 0; i < count && !token.cancelled(); ++i)
+            work(i);
+        return;
+    }
+    std::atomic<std::size_t> next{0};
+    const auto run = [&](const CancelToken& group) {
+        while (!group.cancelled() && !token.cancelled()) {
+            const auto i = next.fetch_add(1);
+            if (i >= count)
+                break;
+            work(i);
+        }
+    };
+    with_helpers(priority, concurrency, run, run);
+}
+
+void WorkerPool::with_helpers(Priority priority, std::size_t concurrency,
+                              std::function<void(const CancelToken&)> helper,
+                              std::function<void(const CancelToken&)> caller) {
+    struct Group {
+        CancelToken stop;
+        std::mutex mutex;
+        std::condition_variable idle;
+        std::size_t active{0};
+        bool finished{false};
+        std::exception_ptr error;
+        std::function<void(const CancelToken&)> helper;
+    };
+
+    auto group = std::make_shared<Group>();
+    group->helper = std::move(helper);
+    const auto fail = [group] {
+        group->stop.cancel();
+        const std::scoped_lock lock{group->mutex};
+        if (!group->error)
+            group->error = std::current_exception();
+    };
+    try {
+        concurrency = std::clamp(concurrency, std::size_t{1}, thread_count());
+        for (std::size_t i = 1; i < concurrency; ++i)
+            enqueue(priority, group->stop, [group, fail] {
+                {
+                    const std::scoped_lock lock{group->mutex};
+                    if (group->finished)
+                        return;
+                    ++group->active;
+                }
+                try {
+                    group->helper(group->stop);
+                } catch (...) {
+                    fail();
+                }
+                const std::scoped_lock lock{group->mutex};
+                --group->active;
+                group->idle.notify_all();
+            });
+        caller(group->stop);
+    } catch (...) {
+        fail();
+    }
+    {
+        std::unique_lock lock{group->mutex};
+        group->finished = true;  // Close the gate before waiting; late helpers do nothing.
+        group->stop.cancel();
+        group->idle.wait(lock, [&] { return group->active == 0; });
+        group->helper = {};
+    }
+    if (group->error)
+        std::rethrow_exception(group->error);
 }
 
 void WorkerPool::enqueue(Priority priority, CancelToken token, std::function<void()> run) {

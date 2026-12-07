@@ -141,3 +141,86 @@ Run the metric interpretation tests without a display:
 ```sh
 python3 -m unittest discover -s scripts/performance -p 'test_*.py' -v
 ```
+
+## Source analysis
+
+Build the development benchmark with tests enabled, then scan the same unchanged
+tree at different worker counts:
+
+```sh
+cmake --build build --target rummage-source-benchmark
+build/tests/rummage-source-benchmark /path/to/repository 1
+build/tests/rummage-source-benchmark /path/to/repository 4
+build/tests/rummage-source-benchmark /path/to/repository 8
+build/tests/rummage-source-benchmark /path/to/repository 4 --no-ignore
+build/tests/rummage-source-benchmark /path/to/large-tree 4 cancel
+```
+
+The optional worker count is 1–8 (default 4). `--no-ignore` bypasses `.gitignore`
+and `.ignore`, including inherited rules. Hidden files remain excluded, symlinks
+are not followed, and scan limits still apply. The application continues to
+honour ignore files by default. The benchmark runs the native scanner
+on the existing worker pool with one spare thread, matching the application's
+capacity policy. Timing covers submission through event-loop delivery, excluding
+pool creation and UI rendering. Each invocation reports elapsed time, process CPU,
+peak RSS and a fingerprint of ordered counts, file paths and diagnostics. Compare
+fingerprints as well as totals, and retain partial-result reasons. The `cancel`
+argument requests cancellation after 10 ms and reports time from that request to
+delivery; use a tree large enough that it is still scanning then.
+
+For a tree exceeding the application limits, `--large-tree` explicitly raises the
+benchmark's entry limit to ten million and accounting budget to 512 MiB. It does
+not change the application defaults, per-file limits or partial-result reporting.
+Record this option when comparing results; a scan stopped by a limit is not a
+full-tree throughput measurement.
+
+Use a separate process per RSS measurement. Record build mode, machine, cache
+state and background load, repeat timings, and keep ignore and hidden-file scope
+identical. Comparisons with other counters must also account for supported
+languages and embedded-line ownership. This benchmark does not measure UI
+responsiveness while browsing or cold-storage throughput unless tested separately.
+
+### Native scanner validation, 2026-11-29
+
+Release GCC 16.2 on an Intel Core Ultra 9 275HX (24 logical CPUs). Three
+trials per case; elapsed times below are medians and memory is the highest process
+peak RSS. No builds/tests ran during measurement. Cache and unrelated machine
+activity were uncontrolled. The live development tree changed slightly between
+trials, so its cross-run fingerprints are not a correctness oracle.
+
+| Scope | Workers | Elapsed | Peak RSS | Result |
+| --- | ---: | ---: | ---: | --- |
+| Small repository (`lpr`) | 4 | 1.00 ms | 8.9 MiB | Complete |
+| Rummage | 4 | 39.11 ms | 9.5 MiB | Partial: 100 issues |
+| `~/dev`, ignores enabled | 4 | 2225.35 ms | 58.9 MiB | Partial: 5,941 issues |
+| `~/dev`, no ignores | 4 | 10662.30 ms | 188.1 MiB | Partial: 8,276 issues |
+| `~/dev`, no ignores | 8 | 9172.38 ms | 199.1 MiB | Partial: 8,276 issues |
+| 100,000-file synthetic tree | 4 | 325.20 ms | 54.9 MiB | Complete |
+
+No-ignore scans used `--large-tree`; hidden files remained excluded. The final
+native scan counted 353,585 physical files and 87,805,557 lines, with 8,276 issues.
+Detected unsupported syntax now omits whole files rather than returning misleading
+counts. See [the support contract](../docs/insights.md#counting-and-embedded-code)
+for the constructs that cause partial results and other grammar limitations.
+
+Interleaved `eza --code` runs on the same root had a 5.104 s median
+(range 4.903–9.614 s), with up to 2,138.5 MiB peak RSS. Its final result counted
+310,896 files and 78,541,977 lines. It remains faster in this sample. These are
+not equal-coverage measurements: languages, rejected syntax, file selection and
+embedded-line classification differ. The native four-worker and eight-worker
+ranges were 10.599–10.745 s and 9.112–9.249 s respectively.
+
+Cancellation on the synthetic tree took 1.269–1.366 ms from request to delivery,
+after requesting stop at 10 ms. The dense-escape regression scans three almost
+1 MiB lines (JavaScript, Python and YAML) in about 9 ms including fixture I/O;
+cached delimiter searches avoid repeatedly scanning the same long suffix.
+
+Validation passed: 41 independently labelled syntax fixtures across all 22
+registered languages; 36 source/worker tests with 8,915 assertions, also under
+ASan/UBSan and TSan and with no executables on `PATH`; 26 Insights UI tests;
+and all 17 CTest targets. Tests cover ignore/scope rules, embedded ownership,
+256 MiB files, unreadable/changing/disappearing inputs, cancellation and stale
+result delivery. Rendered UI checks confirmed partial labels, language-to-file
+navigation, scope toggles and refresh. Strict translation lint still reports
+20 pre-existing unused photo/duplicate-view keys per locale, with no missing or
+invalid translations; unrelated keys were retained.

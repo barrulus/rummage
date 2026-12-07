@@ -1,0 +1,12 @@
+plain: don't start a string
+# actual comment
+pipe: ordinary text |
+# actual comment
+explicit: |2
+  # body
+# actual comment
+inferred: >
+    # body
+  # actual comment
+quote: "# string"
+# actual comment

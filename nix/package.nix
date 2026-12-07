@@ -15,7 +15,6 @@
   fontconfig,
   tomlplusplus,
   nlohmann_json,
-  tokei,
   libwebp,
   ffmpeg,
   assimp,
@@ -91,7 +90,6 @@ stdenv.mkDerivation {
     pkg-config
     makeWrapper
     wayland-scanner
-    tokei
   ]
   ++ lib.optionals withTests [
     doctest

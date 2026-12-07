@@ -18,7 +18,7 @@ Package: rummage
 Architecture: any
 Depends: ${shlibs:Depends}, ${misc:Depends}, shared-mime-info, hicolor-icon-theme,
  libheif1 (>= 1.23), libheif-plugin-libde265 (>= 1.23)
-Suggests: rummage-font, rummage-model, tokei
+Suggests: rummage-font, rummage-model
 Conflicts: rummage-photos, rummage-media, rummage-pdf, rummage-previews
 Replaces: rummage-photos, rummage-media, rummage-pdf, rummage-previews
 Description: Native Wayland file manager

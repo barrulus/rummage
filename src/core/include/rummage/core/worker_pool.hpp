@@ -105,6 +105,26 @@ public:
 
     [[nodiscard]] std::size_t thread_count() const noexcept { return threads_.size(); }
 
+    // Synchronous bounded work sharing, for callers already doing background work.
+    // The caller participates; it never waits for a queued helper to start. Thus two
+    // scans can share even a saturated pool without deadlocking. At most concurrency
+    // participants run work at once (including the caller), capped by thread_count().
+    // Cancellation stops new items; started work must cooperate with the token.
+    // All started calls finish before return, including on exceptions. Never call on
+    // the UI thread. Unlike submit(), this method may be called from a worker.
+    void parallel_for(Priority priority, std::size_t count, std::size_t concurrency,
+                      const CancelToken& token, std::function<void(std::size_t)> work);
+
+    // Run caller on the current background thread while up to concurrency-1
+    // helpers share this pool. Helpers must poll their token, including while
+    // waiting for work; it is cancelled when caller returns or any participant
+    // throws. Caller must make progress even if no helper starts (saturated pool).
+    // Joins all started helpers before returning/rethrowing; queued helpers never
+    // access caller data afterwards. Never call on the UI thread.
+    void with_helpers(Priority priority, std::size_t concurrency,
+                      std::function<void(const CancelToken&)> helper,
+                      std::function<void(const CancelToken&)> caller);
+
 private:
     WorkerPool(EventLoop& loop, unsigned threads, bool reclaim_on_idle);
 

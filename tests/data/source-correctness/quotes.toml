@@ -1,0 +1,6 @@
+four = """text""""
+# actual comment
+five = """text"""""
+# actual comment
+literal = '''text''''
+# actual comment

@@ -1,17 +1,14 @@
 #pragma once
 
-#include <chrono>
 #include <cstdint>
 #include <filesystem>
 #include <functional>
 #include <memory>
 #include <string>
-#include <string_view>
 #include <vector>
 
 #include "rummage/core/event_loop.hpp"
 #include "rummage/core/worker_pool.hpp"
-#include "rummage/platform/program_output.hpp"
 
 namespace rummage::platform {
 struct CodeCounts {
@@ -25,6 +22,7 @@ struct CodeCounts {
 struct CodeFile {
     std::filesystem::path relative;
     CodeCounts counts;
+    bool operator==(const CodeFile&) const = default;
 };
 
 struct CodeLanguage {
@@ -32,39 +30,51 @@ struct CodeLanguage {
     std::size_t depth{0};
     CodeCounts counts;
     std::vector<CodeFile> files;
+    bool operator==(const CodeLanguage&) const = default;
 };
-enum class CodeError {
-    none,
-    missing_tool,
-    invalid_root,
-    remote,
-    failed,
-    invalid_output,
-    output_limit,
-    stopped,
-    timed_out
+enum class CodeError { none, invalid_root, remote, failed };
+enum class CodeIssue { unreadable, changed, binary, encoding, long_line, limit, stopped, syntax };
+
+struct CodeDiagnostic {
+    CodeIssue reason;
+    std::filesystem::path relative;
+    bool operator==(const CodeDiagnostic&) const = default;
 };
 
 struct CodeReport {
     std::filesystem::path root;
     std::vector<CodeLanguage> languages;
     CodeCounts total;
-    std::uint64_t files{0};  // Physical source files; embedded fragments are not counted twice.
-    bool inaccurate{false};
+    std::uint64_t files{0};  // Physical files, including empty recognized files, counted once.
+    std::uint64_t unsupported{0}, issues{0};
+    std::vector<CodeDiagnostic> diagnostics;  // First 64 examples; issues counts all occurrences.
     CodeError error{CodeError::none};
+
+    [[nodiscard]] bool complete() const { return error == CodeError::none && issues == 0; }
+
+    bool operator==(const CodeReport&) const = default;
 };
 
-// Bounded, strict decoding. Counts are derived from reports/blobs, never double-counted
-// from Tokei's duplicate children/Total summaries. Paths must remain inside root.
-[[nodiscard]] CodeReport parse_code_report(std::string_view json, const std::filesystem::path& root,
-                                           const core::CancelToken& token = {});
+struct CodeOptions {
+    bool recursive{true}, hidden{false};
+    std::size_t max_entries{1'000'000}, max_memory{128 * 1024 * 1024}, max_depth{128};
+    std::size_t workers{4};      // Total file parsers including the caller; clamped to 1–8.
+    bool respect_ignores{true};  // Disable only repository ignore rules, not hidden/symlink policy.
+};
 
-// On-demand Tokei analysis. Process I/O is asynchronous; JSON decoding runs on a worker.
+// Streaming, native analysis. Call on a worker. Stop returns completed files with a partial
+// marker; cancelling the delivery token suppresses callbacks even after work has finished.
+// With a pool, a bounded file queue shares its workers. Without one, the caller scans serially.
+[[nodiscard]] CodeReport scan_code(const std::filesystem::path& root, CodeOptions options = {},
+                                   const core::CancelToken& stop = {},
+                                   const core::CancelToken& delivery = {},
+                                   core::WorkerPool* pool = nullptr);
+[[nodiscard]] std::string code_status(const CodeReport& report);
+
 class CodeAnalysis {
 public:
     using Done = std::function<void(std::shared_ptr<const CodeReport>)>;
-    CodeAnalysis(core::EventLoop& loop, core::WorkerPool& pool, std::filesystem::path program = {},
-                 std::chrono::milliseconds timeout = std::chrono::seconds{30});
+    CodeAnalysis(core::EventLoop& loop, core::WorkerPool& pool);
     ~CodeAnalysis();
     void start(const std::filesystem::path& root, bool recursive, bool hidden, Done done);
     void cancel();
@@ -73,16 +83,8 @@ public:
     [[nodiscard]] bool running() const { return running_; }
 
 private:
-    void finish(CodeReport report);
-    core::EventLoop& loop_;
     core::WorkerPool& pool_;
-    std::filesystem::path program_, root_;
-    std::chrono::milliseconds timeout_;
-    std::unique_ptr<ProgramOutput> process_;
-    core::CancelToken parse_job_;
-    core::EventLoop::SourceId timer_{0};
-    Done done_;
-    CodeError stopped_{CodeError::none};
+    core::CancelToken job_, stop_;
     bool running_{false};
 };
 }  // namespace rummage::platform

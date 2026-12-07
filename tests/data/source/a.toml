@@ -1,0 +1,6 @@
+# comment
+s = '''literal
+# string
+'''
+a = "# string"
+b = 1 # mixed

@@ -143,7 +143,6 @@
               clang-tools
               assimp
               doctest
-              tokei
               gdb
               git
               ffmpeg

@@ -1,0 +1,109 @@
+#pragma once
+#include <deque>
+#include <map>
+#include <string_view>
+#include <vector>
+
+#include "rummage/platform/code_stats.hpp"
+
+namespace rummage::platform::source {
+enum class Syntax {
+    c,
+    cpp,
+    rust,
+    python,
+    js,
+    java,
+    csharp,
+    go,
+    shell,
+    nix,
+    html,
+    css,
+    markdown,
+    json,
+    yaml,
+    toml,
+    xml,
+    sql,
+    cmake,
+    ruby,
+    lua
+};
+
+struct Language {
+    std::string_view name, extensions, filenames, aliases;
+    Syntax syntax;
+};
+
+const Language* detect(std::string_view filename, std::string_view first_line);
+const Language* named(std::string_view alias);
+bool binary_extension(std::string_view filename);
+
+struct Lexer {
+    explicit Lexer(const Language* value) : language{value} {}
+
+    const Language* language;
+    std::string end, block_end;
+    unsigned block_depth{0};
+    bool escaped{false}, verbatim{false}, raw{false}, multiline{false};
+    bool backslash_verbatim{false}, lua_space_escape{false}, yaml_pending{false};
+    bool continued_comment{false}, in_tag{false}, limited{false}, unsupported{false};
+    bool shell_word{false}, shell_continued{false}, ruby_comment{false};
+
+    struct HereDoc {
+        std::string delimiter;
+        bool tabs{false}, quoted{false};
+        std::string joined;
+        bool joining{false}, impossible{false};
+    };
+
+    struct Interpolation {
+        std::string end;
+        bool raw, verbatim, multiline;
+        unsigned braces{0};
+    };
+
+    std::vector<Interpolation> interpolations;
+    enum class JsKind {
+        paren,
+        control,
+        function_decl,
+        function_expr,
+        object,
+        block,
+        ambiguous,
+        bracket,
+        interpolation
+    };
+
+    struct JsContext {
+        char close;
+        JsKind kind;
+    };
+
+    std::vector<JsContext> js_context;
+    enum class JsGoal { expression, value, ambiguous };
+    JsGoal js_goal{JsGoal::expression};
+    bool js_statement{true}, js_property{false}, js_control{false}, js_label{false};
+    bool js_first{true}, jsx{false};
+    JsKind js_function{JsKind::ambiguous}, js_brace{JsKind::ambiguous};
+    bool js_pending_function{false}, js_pending_class{false};
+    CodeCounts javascript_line(std::string_view text);
+    int yaml_indent{-1};
+    std::deque<HereDoc> heredocs;
+    CodeCounts line(std::string_view text);
+};
+
+struct FileLexer {
+    explicit FileLexer(const Language* language, std::string_view filename = {});
+    Lexer parent;
+    std::unique_ptr<Lexer> child;
+    std::map<std::string, CodeCounts> counts;  // Empty key: parent-owned lines.
+    char fence{0};
+    std::size_t fence_length{0};
+    std::string html_tag;
+    bool unsupported{false};
+    void line(std::string_view text);
+};
+}  // namespace rummage::platform::source

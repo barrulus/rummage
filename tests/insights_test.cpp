@@ -803,8 +803,7 @@ TEST_CASE("insights: largest files and age graphs drill down and preserve scope"
     CHECK_FALSE(dialog.is_open());
 }
 
-#ifdef RUMMAGE_TEST_TOKEI
-TEST_CASE("insights: real Tokei language graph, embedded files, options and resume") {
+TEST_CASE("insights: native language graph, embedded files, options and resume") {
     rummage::ui::Offscreen offscreen{1100, 820};
     const TempDir dir;
     fs::create_directory(dir.path / "src");
@@ -888,6 +887,28 @@ TEST_CASE("insights: real Tokei language graph, embedded files, options and resu
     dialog.set_hidden(true);
     REQUIRE(until(loop, [&] { return !dialog.loading(); }));
     CHECK(dialog.code_report()->files == 2);
+    dir.write("broken.py", std::string{"a\0b\n", 4});
+    dialog.refresh();
+    REQUIRE(until(loop, [&] { return !dialog.loading(); }));
+    REQUIRE(dialog.code_report() != nullptr);
+    CHECK_FALSE(dialog.code_report()->complete());
+    CHECK(dialog.code_report()->issues == 1);
+    CHECK(dialog.code_report()->files == 2);
+    CHECK_FALSE(dialog.rows().empty());
+    draw("languages-partial");
+    fs::remove(dir.path / "broken.py");
+    dir.write("interpolation.py", "value = f\"{1}\"\n");
+    dialog.refresh();
+    REQUIRE(until(loop, [&] { return !dialog.loading(); }));
+    CHECK_FALSE(dialog.code_report()->complete());
+    CHECK(dialog.code_report()->files == 2);
+    CHECK(rummage::platform::code_status(*dialog.code_report()).find("unsupported source syntax") !=
+          std::string::npos);
+    draw("languages-unsupported-syntax");
+    fs::remove(dir.path / "interpolation.py");
+    dialog.refresh();
+    REQUIRE(until(loop, [&] { return !dialog.loading(); }));
+    CHECK(dialog.code_report()->complete());
     dialog.set_view(InsightsView::View::space);
     REQUIRE(until(loop, [&] { return !dialog.loading(); }));
     CHECK(dialog.snapshot() != nullptr);
@@ -899,7 +920,6 @@ TEST_CASE("insights: real Tokei language graph, embedded files, options and resu
     CHECK(revealed == dir.path / "README.md");
     CHECK_FALSE(dialog.is_open());
 }
-#endif
 
 TEST_CASE(
     "insights: native results select, open, preview, copy and rename without leaving their pane") {
@@ -1053,7 +1073,6 @@ TEST_CASE(
     CHECK(browser.insights_view().is_open());
     REQUIRE(until(loop, [&] { return !browser.loading(); }));
     CHECK(browser.picker_folder()->path() == dir.path / "two");
-#ifdef RUMMAGE_TEST_TOKEI
     view.navigate(dir.path);
     browser.show_insights(dir.path, InsightsView::View::languages);
     REQUIRE(until(loop, [&] { return !view.loading(); }));
@@ -1073,7 +1092,6 @@ TEST_CASE(
     opened.clear();
     browser.key({.keysym = XKB_KEY_Return, .text = {}}, Browser::Clock::now());
     CHECK(opened.empty());
-#endif
 }
 
 TEST_CASE(

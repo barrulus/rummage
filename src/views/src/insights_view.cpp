@@ -869,29 +869,7 @@ std::string InsightsView::status() const {
             return std::string{i18n::tr("Analyzing source…")};
         if (!code_)
             return {};
-        using platform::CodeError;
-        switch (code_->error) {
-            case CodeError::missing_tool:
-                return std::string{i18n::tr("Install Tokei to analyze source code")};
-            case CodeError::invalid_root:
-                return std::string{i18n::tr("Folder is unavailable")};
-            case CodeError::remote:
-                return std::string{i18n::tr("Network folders are not scanned")};
-            case CodeError::stopped:
-                return std::string{i18n::tr("Source analysis stopped")};
-            case CodeError::timed_out:
-                return std::string{i18n::tr("Source analysis timed out · Try a smaller folder")};
-            case CodeError::output_limit:
-                return std::string{i18n::tr("Source report is too large · Try a smaller folder")};
-            case CodeError::failed:
-            case CodeError::invalid_output:
-                return std::string{
-                    i18n::tr("Source analysis failed · Check your Tokei installation")};
-            case CodeError::none:
-                return std::string{code_->inaccurate
-                                       ? i18n::tr("Some source files could not be read")
-                                       : i18n::tr("Scan complete · Refresh to check for changes")};
-        }
+        return platform::code_status(*code_);
     }
     if (loading_)
         return stop_.cancelled()
@@ -1133,12 +1111,16 @@ void InsightsView::draw(ui::Renderer& renderer, const ui::Rect& bounds,
                                   ? age_label(static_cast<std::size_t>(std::stoul(extension_)))
                                   : extension_label(extension_),
                               i18n::trf("Matches: {}", rows_.size()));
-    if (source_view())
+    if (source_view()) {
         summary = source_.running() ? std::string{i18n::tr("Analyzing source…")}
                   : code_ && code_->error == platform::CodeError::none
                       ? std::format("{} · {}", i18n::trn("{} file", "{} files", code_->files),
                                     i18n::trn("{} line", "{} lines", code_->total.lines()))
                       : status();
+        if (!source_.running() && code_ && code_->error == platform::CodeError::none &&
+            !code_->complete())
+            summary = i18n::trf("At least {}", summary);
+    }
     renderer.draw_text(summary, left, y, 12, muted, width);
     y += 30;
     if ((view_ == View::space || view_ == View::iris) && partial && !loading_) {
@@ -1334,7 +1316,7 @@ void InsightsView::draw(ui::Renderer& renderer, const ui::Rect& bounds,
         }
         if (rows_.empty())
             renderer.draw_text(source_.running() ? i18n::tr("Analyzing source…")
-                               : code_ && code_->error == platform::CodeError::none
+                               : code_ && code_->complete()
                                    ? i18n::tr("No source files in this scope")
                                    : status(),
                                list_.x + 6, list_.y + 36, 13, muted, list_.width - 12);
@@ -1421,7 +1403,7 @@ void InsightsView::draw(ui::Renderer& renderer, const ui::Rect& bounds,
     renderer.draw_text(status(), left, frame.footer.y + 8, 11, muted, width);
     renderer.draw_text(
         source_view()
-            ? i18n::tr("Tokei · Respects ignore files · Embedded languages shown separately")
+            ? i18n::tr("Respects ignore files · Embedded languages shown separately")
             : i18n::tr("File sizes per name, including hard links · Links are not followed"),
         left, frame.footer.y + 26, 11, muted, width);
     x = left;

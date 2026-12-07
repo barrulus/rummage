@@ -1,0 +1,44 @@
+Independent lexical audit
+=========================
+expectations.txt: filename code comment blank status
+
+Expected classifications were hand-labelled when writing these fixtures, before
+running the engine. They are not snapshots of this or any other counter's output.
+A line containing code wins over a comment; whitespace-only physical lines are
+blank even inside strings/comments. Markdown prose/fence boundaries are comments;
+HTML script/style boundary lines belong to HTML. Embedded counts have disjoint
+ownership. The test checks totals, physical-file counts and aggregation invariants.
+Files with status syntax must be omitted entirely with CodeIssue::syntax.
+
+Coverage: all 22 registered languages, plus explicit unsupported constructs.
+identifiers.nix: apostrophes are identifier characters, not string delimiters.
+interpolation.nix: escaped indented interpolation, nested strings and comments.
+escaped.sh: escaped quote/hash, continued word and ANSI-C quoting.
+heredoc.sh: joined unquoted delimiter, quoted body and continued opening command.
+regexp.js: regex after control parentheses/blocks, division after calls/objects,
+functions and arrows; shift operators must not trigger JSX detection.
+jumps.js: newline-terminated break/continue/debugger statements before regexes.
+templates.js: comments inside nested template expression bodies versus string text.
+controls.py: a literal ESC byte in a valid string is not binary.
+quotes.toml: four/five closing quotes retain one/two literal quotes.
+scalars.yaml: plain quotes/pipes versus explicit/inferred block indentation.
+quotes.sql: E-string escapes, dollar tags and nested comments.
+whitespace.lua: whitespace spanning physical lines after a backslash-z escape.
+block.rb: column-zero =begin/=end comments.
+Other fixtures exercise ordinary/raw/multiline quoting and embedded ownership.
+
+The Python, TOML, Bash, JavaScript and Nix fixtures were additionally accepted by
+Python ast/tomllib, bash -n, node --check and nix-instantiate --parse respectively
+on the validation host. These tools validate fixture syntax only; tests do not
+require them or any external source counter.
+
+Grammar references (implementation and fixtures independently authored):
+https://nix.dev/manual/nix/2.25/language/identifiers
+https://nix.dev/manual/nix/2.25/language/string-literals
+https://www.gnu.org/software/bash/manual/bash.html
+https://tc39.es/ecma262/2026/multipage/ecmascript-language-lexical-grammar.html
+https://toml.io/en/v1.0.0
+https://www.lua.org/manual/5.4/manual.html
+
+This is a bounded regression corpus, not a claim of complete language grammar
+coverage. See docs/insights.md for supported constructs and known limitations.
