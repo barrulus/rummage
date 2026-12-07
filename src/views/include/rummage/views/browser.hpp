@@ -659,8 +659,10 @@ public:
     // Ctrl+V in a name's field pastes its text.
     void set_system_clipboard(SystemClipboard clipboard) { system_ = std::move(clipboard); }
 
-    // Another program took the clipboard: what Ctrl+C or Ctrl+X took is forgotten.
+    // Another program took ownership: future pastes must read the system offer.
     void clipboard_lost();
+    // A replacement offer arrived: retain source marks only for the same files and operation.
+    void clipboard_changed();
 
     // Drag and drop: a press on an entry moved this far starts a drag of it (of the selection,
     // when it is selected).
@@ -1531,6 +1533,8 @@ private:
     fs::DirectoryModel trash_model_;  // every trash, for the sidebar's icon
     bool trash_full_{false};
     ClipboardMarks clipboard_marks_;
+    std::optional<std::uint64_t> clipboard_marks_generation_;  // verified external offer
+    void cancel_yank();
     std::optional<fs::Resolution> for_the_rest_;
     // A folder merge for the rest never authorizes replacing files met inside it.
     bool for_the_rest_folder_{false};

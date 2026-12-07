@@ -19,6 +19,8 @@ struct ClipboardMarks {
 
     [[nodiscard]] bool empty() const { return names.empty() && paths.empty(); }
 
+    bool operator==(const ClipboardMarks&) const = default;
+
     [[nodiscard]] ClipboardOperation operation(const std::filesystem::path& folder,
                                                const fs::Entry& entry) const {
         if (empty())

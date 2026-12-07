@@ -1008,6 +1008,11 @@ int main(int argc, char** argv) {
                 if (binding->browser)
                     binding->browser->clipboard_lost();
         });
+        clipboard.set_selection_handler([&] {
+            for (const auto& binding : bindings)
+                if (binding->browser)
+                    binding->browser->clipboard_changed();
+        });
         clipboard.set_drop_handler([&](const ui::DropEvent& event) {
             if (const auto binding = find_window(clipboard.drop_surface());
                 binding && binding->browser) {

@@ -270,6 +270,8 @@ void Browser::search_action(SearchResults::Action action) {
     switch (action) {
         case Action::copy:
         case Action::cut: {
+            if (collection && collection->visual_active())
+                collection->end_visual(true);
             const bool cut = action == Action::cut;
             clipboard_ = {.directory = {}, .names = {}, .cut = cut, .paths = paths};
             clipboard_marks_ = {

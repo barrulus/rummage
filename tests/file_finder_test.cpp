@@ -815,7 +815,10 @@ TEST_CASE("search results: promote a live query, select across parents, copy and
     REQUIRE(results->rows().size() == 2);
     f.browser.picker_folder()->select_all();
     REQUIRE(f.chosen_results().size() == 2);
+    REQUIRE(f.browser.picker_folder()->begin_visual());
     f.browser.search_action(rummage::views::SearchResults::Action::copy);
+    CHECK_FALSE(f.browser.picker_folder()->visual_active());
+    CHECK(f.chosen_results().size() == 2);
     for (const auto& entry : f.browser.picker_folder()->entries())
         CHECK(f.browser.clipboard_marks().operation(f.browser.picker_folder()->path(), entry) ==
               rummage::views::ClipboardOperation::copy);
@@ -843,7 +846,10 @@ TEST_CASE("search results: cut from different parents, conflict choices and a si
     f.browser.open_search_results(f.a, "ext:txt", false);
     REQUIRE(f.settle());
     f.browser.picker_folder()->select_all();
+    REQUIRE(f.browser.picker_folder()->begin_visual());
     f.browser.search_action(rummage::views::SearchResults::Action::cut);
+    CHECK_FALSE(f.browser.picker_folder()->visual_active());
+    CHECK(f.chosen_results().size() == 2);
     for (const auto& entry : f.browser.picker_folder()->entries())
         CHECK(f.browser.clipboard_marks().operation(f.browser.picker_folder()->path(), entry) ==
               rummage::views::ClipboardOperation::cut);

@@ -316,7 +316,10 @@ for the colours and when clipboard marks clear.
 
 Visual mode keeps a stable selection baseline while moving. Reversing direction restores the
 baseline outside the current range. Escape or V finishes the range and keeps the result;
-a later range builds on those marks. A second Escape clears them. Directory, pane and tab changes
+a later range builds on those marks. Pressing Escape again clears selection marks.
+Copying or cutting (yanking) also finishes the visual
+range and keeps the chosen files selected; later movement no longer extends or shrinks it.
+Directory, pane and tab changes
 end visual mode; sorting or filtering ends it to avoid reinterpreting an existing range.
 Details-tree selections remain within one parent folder. Sequential next/previous movement,
 including Space's advance, stays in that folder rather than crossing to another tree owner.

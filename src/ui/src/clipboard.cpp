@@ -391,10 +391,13 @@ void Clipboard::on_selection(void* data, wl_data_device* /*device*/, wl_data_off
     }
     // Our own offer already advanced the generation. Compositor echoes and focus changes
     // must not invalidate work enriching that same clipboard offer.
-    if (!self.source_ && (self.selection_ != offer || offer == nullptr)) {
+    const bool changed = !self.source_ && (self.selection_ != offer || offer == nullptr);
+    if (changed) {
         ++self.generation_;
     }
     self.selection_ = offer;
+    if (changed && self.selected_)
+        self.selected_();
 }
 
 void Clipboard::on_source_send(void* data, wl_data_source* source, const char* type, int fd) {

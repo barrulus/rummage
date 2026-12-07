@@ -79,8 +79,11 @@ public:
     // program failed, or after kReadTimeout. Never at once: on a later iteration of the loop.
     void read(const std::string& type, Done done);
 
-    // rummage's offer was replaced: another program copied something (or rummage did again).
+    // rummage's offer was cancelled; replacement contents arrive separately via selection.
     void set_lost_handler(std::function<void()> lost) { lost_ = std::move(lost); }
+
+    // A replacement selection is available to read (also after ownership has already been lost).
+    void set_selection_handler(std::function<void()> selected) { selected_ = std::move(selected); }
 
     // Starts dragging formats from origin, offered for copying only (whoever takes them, rummage
     // never deletes its files for them). serial: the button press that holds the pointer. icon:
@@ -196,6 +199,7 @@ private:
     std::list<Writer> writers_;  // lists: callbacks keep iterators
     std::list<Reader> readers_;
     std::function<void()> lost_;
+    std::function<void()> selected_;
 };
 
 }  // namespace rummage::ui
