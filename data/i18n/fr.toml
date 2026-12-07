@@ -1598,7 +1598,6 @@ moves = "déplacement"
 "Previewing the current file at this location; catalog identity has changed." = "Aperçu du fichier actuel à cet emplacement ; l’identité du catalogue a changé."
 "Rating (0–5)" = "Note (0–5)"
 "Status" = "Statut"
-"Total" = "Total"
 "Make Focused Folder Column Root" = "Définir le dossier actif comme racine des colonnes"
 "Stack directory columns vertically" = "Empiler les colonnes de dossiers verticalement"
 

@@ -834,12 +834,12 @@ TEST_CASE("insights: native language graph, embedded files, options and resume")
     rummage::ui::IconSet icons{fonts};
     const auto mime = rummage::fs::MimeDatabase::load();
     const auto draw = [&](const std::string& name, int width = 1100, int height = 820) {
-        renderer.begin_frame(width, height, 1, {});
+        const auto palette = name.starts_with("light-")
+                                 ? rummage::theme::desktop_palette({.dark = false, .accent = {}})
+                                 : rummage::theme::Palette{};
+        renderer.begin_frame(width, height, 1, palette.surface);
         dialog.draw(renderer, {0, 0, static_cast<float>(width), static_cast<float>(height)},
-                    name.starts_with("light-")
-                        ? rummage::theme::desktop_palette({.dark = false, .accent = {}})
-                        : rummage::theme::Palette{},
-                    icons, *mime);
+                    palette, icons, *mime);
         renderer.end_frame();
         capture(name, width, height);
     };

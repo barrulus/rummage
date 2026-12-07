@@ -1599,7 +1599,6 @@ moves = "mover"
 "Previewing the current file at this location; catalog identity has changed." = "Se muestra el archivo actual en esta ubicación; la identidad del catálogo ha cambiado."
 "Rating (0–5)" = "Valoración (0–5)"
 "Status" = "Estado"
-"Total" = "Total"
 "Make Focused Folder Column Root" = "Usar la carpeta enfocada como raíz de las columnas"
 "Stack directory columns vertically" = "Apilar las columnas de directorios verticalmente"
 
