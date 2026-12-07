@@ -526,6 +526,8 @@ void Browser::take_selection(bool cut) {
     if (names.empty()) {
         return;
     }
+    if (folder->visual_active())
+        folder->end_visual(true);
     const std::size_t count = names.size();
     clipboard_ = {.directory = folder->path(), .names = std::move(names), .cut = cut};
     clipboard_marks_ = {.directory = clipboard_.directory,

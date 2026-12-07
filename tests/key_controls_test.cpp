@@ -973,3 +973,54 @@ TEST_CASE("key controls: clipboard colours follow copy and cut in every view and
         }
     }
 }
+
+TEST_CASE("key controls: copying or cutting finishes a visual range and retains its result") {
+    bool deselect = false;
+    SUBCASE("visual selection") {}
+    SUBCASE("visual deselection") { deselect = true; }
+    for (const auto preset : {"desktop", "yazi"}) {
+        for (const auto mode :
+             {Browser::Mode::columns, Browser::Mode::grid, Browser::Mode::details}) {
+            for (const bool cut : {false, true}) {
+                CAPTURE(preset);
+                CAPTURE(static_cast<int>(mode));
+                CAPTURE(cut);
+                Fixture f;
+                core::Config config;
+                config.keyboard.preset = preset;
+                add_binding(config, "test-visual", {"F12"},
+                            {deselect ? "visual_deselect" : "visual_select", {}});
+                f.configure(config);
+                f.browser.set_mode(mode);
+                REQUIRE(f.settle());
+                const auto folder = f.folder();
+                folder->select_name("alpha.txt");
+                if (deselect)
+                    folder->select_all();
+                REQUIRE(f.press(XKB_KEY_F12));
+                REQUIRE(folder->visual_active());
+                folder->set_cursor(2, views::SelectMode::keep);
+                REQUIRE(f.cursor() == "beta.txt");
+                const auto selected = folder->selected_names();
+                REQUIRE(selected.size() == 2);
+                const bool yazi = std::string_view{preset} == "yazi";
+                const auto take = [&] {
+                    return f.press(cut ? XKB_KEY_x : (yazi ? XKB_KEY_y : XKB_KEY_c),
+                                   yazi ? (cut ? "x" : "y") : "", {.ctrl = !yazi});
+                };
+                REQUIRE(take());
+                CHECK_FALSE(folder->visual_active());
+                CHECK(folder->selected_names() == selected);
+                CHECK(f.browser.clipboard_marks().cut == cut);
+                for (const auto& name : selected)
+                    CHECK(f.browser.clipboard_marks().names.contains(name));
+                // Repeating the operation outside visual mode must preserve the completed range.
+                REQUIRE(take());
+                REQUIRE(f.press(XKB_KEY_Up));
+                CHECK(f.cursor() == "alpha.txt");
+                CHECK(folder->selected_names() == selected);
+                CHECK_FALSE(folder->visual_active());
+            }
+        }
+    }
+}
