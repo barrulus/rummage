@@ -275,11 +275,7 @@ bool Browser::binding_key(const ui::KeyEvent& event, Clock::time_point now) {
             return true;
         }
         if (!sidebar_.focused() && (!clipboard_marks_.empty() || clipboard_.cut)) {
-            clipboard_ = {};
-            clipboard_marks_ = {};
-            if (system_.owned && system_.owned() && system_.clear)
-                system_.clear();
-            redraw_();
+            cancel_yank();
         }
     }
     // These selection-aware owners interpret text selection before file operations.
@@ -617,11 +613,7 @@ void Browser::execute_command(const core::CommandInvocation& invocation, Clock::
     } else if (invocation.command == "reveal_link_target") {
         reveal_link_target();
     } else if (invocation.command == "clear_yank") {
-        clipboard_ = {};
-        clipboard_marks_ = {};
-        if (system_.owned && system_.owned() && system_.clear)
-            system_.clear();
-        redraw_();
+        cancel_yank();
     } else if (invocation.command == "copy_value") {
         const auto folder = current_folder();
         if (!folder)

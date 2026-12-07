@@ -196,7 +196,9 @@ unselected sources use a quieter tint. Cut icons and thumbnails also fade.
 Copy marks remain after pasting so you can paste again; cut marks clear when the
 move is submitted. Escape cancels the pending clipboard operation (after finishing
 an active visual range); Yazi's Shift+Y / Shift+X also cancels it. Replacing the
-clipboard clears the old marks. File-manager
+clipboard with different contents clears the old marks. A clipboard manager taking
+ownership preserves the marks when it keeps the same file list and copy/cut operation;
+text-only replacements or a lost cut flag clear them. File-manager
 clipboard formats allow exchange with other desktop applications; only local
 file paths/URIs are accepted for transfers.
 

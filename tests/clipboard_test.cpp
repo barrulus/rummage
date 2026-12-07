@@ -241,6 +241,7 @@ TEST_CASE("clipboard: Ctrl+C and Ctrl+X offer the files to other programs") {
     CHECK_FALSE(f.browser.clipboard_marks().names.empty());
     f.clipboard.copy_from_elsewhere({{"text/plain", "hello"}});
     f.browser.clipboard_lost();
+    f.browser.clipboard_changed();
     CHECK(f.browser.clipboard_marks().names.empty());
     f.show(f.root / "album", "");
     CHECK(f.press(key(XKB_KEY_v, {.ctrl = true})));
@@ -629,13 +630,14 @@ TEST_CASE("clipboard content: web shortcuts accept one HTTP URL without injected
         CHECK_FALSE(views::dropped_web_url(input));
 }
 
-TEST_CASE("clipboard: copied marks clear on ownership loss and Escape clears the offer") {
+TEST_CASE("clipboard: copied marks clear on changed contents and Escape clears the offer") {
     Fixture f;
     f.show(f.root / "photos", "P1.ORF");
     REQUIRE(f.press(key(XKB_KEY_c, {.ctrl = true})));
     REQUIRE_FALSE(f.browser.clipboard_marks().empty());
     f.clipboard.copy_from_elsewhere({{"text/plain", "elsewhere"}});
     f.browser.clipboard_lost();
+    f.browser.clipboard_changed();
     CHECK(f.browser.clipboard_marks().empty());
     REQUIRE(f.press(key(XKB_KEY_c, {.ctrl = true})));
     REQUIRE(f.press(key(XKB_KEY_Escape)));
@@ -668,4 +670,140 @@ TEST_CASE(
     CHECK(collected.operation("/photos", entry) == ClipboardOperation::cut);
     CHECK(collected.operation("/other", entry) == ClipboardOperation::none);
     CHECK(ClipboardMarks{}.operation("/photos", entry) == ClipboardOperation::none);
+}
+
+TEST_CASE("clipboard: manager handoff preserves copy and cut marks and paste semantics") {
+    for (const bool cut : {false, true}) {
+        for (const bool kde : {false, true}) {
+            CAPTURE(cut);
+            CAPTURE(kde);
+            Fixture f;
+            f.show(f.root / "photos", "P1.ORF");
+            REQUIRE(f.press(key(cut ? XKB_KEY_x : XKB_KEY_c, {.ctrl = true})));
+            auto formats = f.clipboard.formats;
+            if (kde)
+                std::erase_if(
+                    formats, [](const auto& format) { return format.first == views::kGnomeFiles; });
+            const auto marks = f.browser.clipboard_marks();
+            // Wayland sends cancellation before the replacement offer is available.
+            f.browser.clipboard_lost();
+            CHECK(f.browser.clipboard_marks() == marks);
+            f.clipboard.copy_from_elsewhere(std::move(formats));
+            f.browser.clipboard_changed();
+            REQUIRE(f.settle());
+            CHECK(f.browser.clipboard_marks() == marks);
+            CHECK_FALSE(f.clipboard.ours);
+
+            f.show(f.root / "album", "");
+            REQUIRE(f.press(key(XKB_KEY_v, {.ctrl = true})));
+            REQUIRE(f.settle());
+            CHECK(fs::exists(f.root / "album/P1.ORF"));
+            CHECK(fs::exists(f.root / "photos/P1.ORF") == !cut);
+            CHECK(f.browser.clipboard_marks().empty() == cut);
+
+            // Later clipboard changes must still be observed after Rummage no longer owns it.
+            f.clipboard.copy_from_elsewhere({{"text/plain", "different"}});
+            f.browser.clipboard_changed();
+            CHECK(f.browser.clipboard_marks().empty());
+        }
+    }
+}
+
+TEST_CASE("clipboard: manager handoff rejects changed files operation and unreadable offers") {
+    Fixture f;
+    f.show(f.root / "photos", "P1.ORF");
+    REQUIRE(f.press(key(XKB_KEY_x, {.ctrl = true})));
+    const Paths original{f.root / "photos/P1.ORF"};
+    std::vector<SystemClipboard::Format> replacement;
+    bool read_fails = false;
+    SUBCASE("copy flag replaces cut") {
+        replacement = {
+            {std::string{views::kGnomeFiles}, views::gnome_copied_files(false, original)}};
+    }
+    SUBCASE("URI list loses cut flag") {
+        replacement = {{std::string{views::kUriList}, views::uri_list(original)}};
+    }
+    SUBCASE("different files") {
+        replacement = {{std::string{views::kGnomeFiles},
+                        views::gnome_copied_files(true, Paths{f.root / "photos/P2.ORF"})}};
+    }
+    SUBCASE("malformed file list") {
+        replacement = {{std::string{views::kGnomeFiles}, "not a file list"}};
+    }
+    SUBCASE("remote URI mixed in") {
+        replacement = {{std::string{views::kGnomeFiles},
+                        views::gnome_copied_files(true, original) + "\nfile://remote/file"}};
+    }
+    SUBCASE("text-only preservation") {
+        replacement = {{"text/plain", views::path_lines(original)}};
+    }
+    SUBCASE("clipboard cleared") {}
+    SUBCASE("unreadable cut flag") {
+        replacement = {{std::string{views::kUriList}, views::uri_list(original)},
+                       {std::string{views::kKdeCut}, "invalid"}};
+    }
+    SUBCASE("file-list read fails") {
+        replacement = f.clipboard.formats;
+        read_fails = true;
+    }
+    if (read_fails) {
+        auto port = f.clipboard.port();
+        port.read = [&](const auto&, auto done) {
+            f.loop.post([done = std::move(done)] { done(std::nullopt); });
+        };
+        f.browser.set_system_clipboard(std::move(port));
+    }
+    f.browser.clipboard_lost();
+    f.clipboard.copy_from_elsewhere(std::move(replacement));
+    f.browser.clipboard_changed();
+    REQUIRE(f.settle());
+    CHECK(f.browser.clipboard_marks().empty());
+}
+
+TEST_CASE("clipboard: stale handoff reads cannot erase or restore newer marks") {
+    Fixture f;
+    f.show(f.root / "photos", "P1.ORF");
+    REQUIRE(f.press(key(XKB_KEY_x, {.ctrl = true})));
+    auto formats = f.clipboard.formats;
+    bool cancel = false;
+    SUBCASE("new copy before a mismatched file-list read returns") {
+        formats = {{std::string{views::kGnomeFiles}, "copy\nfile:///other"}};
+    }
+    SUBCASE("new copy between the KDE flag and file-list reads") {
+        std::erase_if(formats,
+                      [](const auto& format) { return format.first == views::kGnomeFiles; });
+    }
+    SUBCASE("Escape before a matching read returns") { cancel = true; }
+    f.browser.clipboard_lost();
+    f.clipboard.copy_from_elsewhere(std::move(formats));
+    f.browser.clipboard_changed();
+    if (cancel) {
+        REQUIRE(f.press(key(XKB_KEY_Escape)));
+    } else {
+        f.browser.details().folder()->select_name("P2.ORF");
+        REQUIRE(f.press(key(XKB_KEY_c, {.ctrl = true})));
+    }
+    const auto current = f.browser.clipboard_marks();
+    REQUIRE(f.settle());
+    CHECK(f.browser.clipboard_marks() == current);
+    CHECK(current.empty() == cancel);
+}
+
+TEST_CASE("clipboard: cancel clears a verified handoff but preserves a newer external offer") {
+    bool replaced = false;
+    SUBCASE("same manager offer") {}
+    SUBCASE("different offer before validation") { replaced = true; }
+    Fixture f;
+    f.show(f.root / "photos", "P1.ORF");
+    REQUIRE(f.press(key(XKB_KEY_c, {.ctrl = true})));
+    f.browser.clipboard_lost();
+    f.clipboard.copy_from_elsewhere(f.clipboard.formats);
+    f.browser.clipboard_changed();
+    REQUIRE(f.settle());
+    REQUIRE_FALSE(f.browser.clipboard_marks().empty());
+    if (replaced)
+        f.clipboard.copy_from_elsewhere({{"text/plain", "new contents"}});
+    REQUIRE(f.press(key(XKB_KEY_Escape)));
+    CHECK(f.browser.clipboard_marks().empty());
+    CHECK(f.clipboard.formats.empty() == !replaced);
 }

@@ -833,6 +833,11 @@ void Browser::paste_files(const std::filesystem::path& destination, const Clipbo
     }
     transfer_paths(destination, files.paths, files.cut,
                    files.cut ? std::optional{generation} : std::nullopt);
+    if (files.cut && system_.generation && system_.generation() == generation) {
+        clipboard_marks_ = {};
+        clipboard_marks_generation_.reset();
+        redraw_();
+    }
 }
 
 void Browser::transfer_paths(const std::filesystem::path& destination,
@@ -1039,10 +1044,100 @@ bool Browser::text_field_key(const ui::KeyEvent& event) {
 }
 
 void Browser::clipboard_lost() {
+    // Cancellation precedes the replacement selection. A clipboard manager may simply
+    // re-offer our contents, so wait for that offer before deciding whether marks are stale.
     clipboard_ = {};
-    if (!clipboard_marks_.empty()) {
+    clipboard_marks_generation_.reset();
+}
+
+void Browser::cancel_yank() {
+    const bool same_offer = !clipboard_marks_.empty() && clipboard_marks_generation_ &&
+                            system_.generation &&
+                            system_.generation() == *clipboard_marks_generation_;
+    const bool clear_offer = same_offer || (system_.owned && system_.owned());
+    clipboard_ = {};
+    clipboard_marks_ = {};
+    clipboard_marks_generation_.reset();
+    if (clear_offer && system_.clear)
+        system_.clear();
+    redraw_();
+}
+
+void Browser::clipboard_changed() {
+    if (clipboard_marks_.empty())
+        return;
+    const auto clear = [this] {
         clipboard_marks_ = {};
+        clipboard_marks_generation_.reset();
         redraw_();
+    };
+    if (!system_.types || !system_.read || !system_.generation) {
+        clear();
+        return;
+    }
+    const auto types = system_.types();
+    const auto has = [&types](std::string_view type) {
+        return std::ranges::find(types, type) != types.end();
+    };
+    const bool gnome = has(kGnomeFiles);
+    if (!gnome && !has(kUriList)) {
+        clear();
+        return;
+    }
+    const auto generation = system_.generation();
+    const auto marks = clipboard_marks_;
+    const auto current = [this, alive = alive_, generation, marks] {
+        return *alive && system_.generation && system_.generation() == generation &&
+               clipboard_marks_ == marks;
+    };
+    const auto read_files = [this, alive = alive_, gnome, marks, current, clear,
+                             generation](bool cut) {
+        if (!current())
+            return;
+        ++operations_;
+        system_.read(
+            std::string{gnome ? kGnomeFiles : kUriList},
+            [this, alive, gnome, marks, current, clear, cut, generation](const auto& data) {
+                if (!*alive)
+                    return;
+                --operations_;
+                if (!current())
+                    return;
+                std::optional<ClipboardFiles> files;
+                if (data)
+                    files = gnome ? parse_gnome_copied_files(*data) : parse_uri_list(*data);
+                if (!files || files->refused != 0 || (files->cut || cut) != marks.cut) {
+                    clear();
+                    return;
+                }
+                auto expected = marks.paths;
+                for (const auto& name : marks.names)
+                    expected.insert(marks.directory / name);
+                const std::unordered_set<std::filesystem::path> actual{files->paths.begin(),
+                                                                       files->paths.end()};
+                if (actual != expected)
+                    clear();
+                else
+                    clipboard_marks_generation_ = generation;
+            });
+    };
+    if (!gnome && has(kKdeCut)) {
+        ++operations_;
+        system_.read(std::string{kKdeCut},
+                     [this, alive = alive_, current, clear, read_files](const auto& data) {
+                         if (!*alive)
+                             return;
+                         --operations_;
+                         if (!current())
+                             return;
+                         if (!data || (*data != "0" && *data != "1")) {
+                             clear();
+                             return;
+                         }
+                         read_files(*data == "1");
+                     });
+    } else {
+        read_files(false);
     }
 }
 
