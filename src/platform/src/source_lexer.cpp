@@ -38,6 +38,15 @@ constexpr Language registry[]{
     {"HLSL", "hlsl fx fxh hlsli", "", "hlsl", Syntax::cpp},
     {"Metal", "metal", "", "metal", Syntax::cpp},
     {"Makefile", "mk make mak", "Makefile makefile GNUmakefile", "make makefile", Syntax::make},
+    {"Kotlin", "kt kts", "", "kotlin kt", Syntax::java},
+    {"Swift", "swift", "", "swift", Syntax::cpp},
+    {"Dart", "dart", "", "dart", Syntax::cpp},
+    {"Scala", "scala", "", "scala", Syntax::java},
+    {"Zig", "zig", "", "zig", Syntax::c},
+    {"Objective-C++", "mm", "", "objective-c++ objc++", Syntax::cpp},
+    {"R", "r", "", "r rlang", Syntax::python},
+    {"Elixir", "ex exs", "", "elixir ex", Syntax::python},
+    {"PHP", "php phtml", "", "php", Syntax::php},
 };
 
 bool word(std::string_view list, std::string_view value) {
@@ -666,11 +675,12 @@ CodeCounts Lexer::line(std::string_view text) {
     }
     const bool slash = syntax == Syntax::c || syntax == Syntax::cpp || syntax == Syntax::rust ||
                        syntax == Syntax::js || syntax == Syntax::java || syntax == Syntax::csharp ||
-                       syntax == Syntax::go;
+                       syntax == Syntax::go || syntax == Syntax::php;
     const bool nested = syntax == Syntax::rust || syntax == Syntax::sql;
     const bool hash = syntax == Syntax::python || syntax == Syntax::shell ||
                       syntax == Syntax::nix || syntax == Syntax::yaml || syntax == Syntax::toml ||
-                      syntax == Syntax::cmake || syntax == Syntax::ruby || syntax == Syntax::make;
+                      syntax == Syntax::cmake || syntax == Syntax::ruby || syntax == Syntax::make ||
+                      syntax == Syntax::php;
     for (std::size_t i = 0; i < text.size();) {
         const auto rest = text.substr(i);
         if (block_depth) {
@@ -817,7 +827,8 @@ CodeCounts Lexer::line(std::string_view text) {
             (syntax == Syntax::sql && rest.starts_with("--")) ||
             (syntax == Syntax::lua && rest.starts_with("--")) ||
             (hash && text[i] == '#' && (syntax != Syntax::shell || !shell_word) &&
-             (syntax != Syntax::yaml || i == 0 || space(text[i - 1])))) {
+             (syntax != Syntax::yaml || i == 0 || space(text[i - 1])) &&
+             (syntax != Syntax::php || !rest.starts_with("#[")))) {
             comment = true;
             continued_comment =
                 (syntax == Syntax::c || syntax == Syntax::cpp) && text.ends_with('\\');

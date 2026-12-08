@@ -61,7 +61,7 @@ TEST_CASE("source stats: independently labelled lexical audit") {
         invariant(report);
         ++cases;
     }
-    CHECK(cases == 44);
+    CHECK(cases == 46);
 }
 
 TEST_CASE("source stats: python f-strings tolerate same-quote nesting (PEP 701)") {
@@ -112,6 +112,29 @@ TEST_CASE("source stats: shader and makefile languages map to lexical families")
     CHECK(language(report, "Metal").counts == CodeCounts{1, 1, 0});
     CHECK(language(report, "GLSL").counts == CodeCounts{2, 1, 0});
     CHECK(language(report, "Makefile").counts == CodeCounts{3, 2, 0});
+    invariant(report);
+}
+
+TEST_CASE("source stats: modern language extensions map to lexical families") {
+    const TempDir dir;
+    dir.write("a.kt", "// kotlin\nfun main() { println(\"hi\") }\n");
+    dir.write("a.swift", "// swift\nprint(\"hi\")\n");
+    dir.write("a.dart", "// dart\nvoid main() { print('hi'); }\n");
+    dir.write("a.scala", "// scala\nobject A { def main = println(\"hi\") }\n");
+    dir.write("a.zig", "// zig\nconst x = 1;\n");
+    dir.write("a.mm", "// objc++\nint main() { return 0; }\n");
+    dir.write("a.ex", "# elixir\nIO.puts(\"hi\")\n");
+    const auto report = scan_code(dir.path);
+    REQUIRE(report.complete());
+    CHECK(report.files == 7);
+    CHECK(report.total == CodeCounts{7, 7, 0});
+    CHECK(language(report, "Kotlin").counts == CodeCounts{1, 1, 0});
+    CHECK(language(report, "Swift").counts == CodeCounts{1, 1, 0});
+    CHECK(language(report, "Dart").counts == CodeCounts{1, 1, 0});
+    CHECK(language(report, "Scala").counts == CodeCounts{1, 1, 0});
+    CHECK(language(report, "Zig").counts == CodeCounts{1, 1, 0});
+    CHECK(language(report, "Objective-C++").counts == CodeCounts{1, 1, 0});
+    CHECK(language(report, "Elixir").counts == CodeCounts{1, 1, 0});
     invariant(report);
 }
 

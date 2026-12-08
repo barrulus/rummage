@@ -29,7 +29,8 @@ enum class Syntax {
     cmake,
     ruby,
     lua,
-    make
+    make,
+    php
 };
 
 struct Language {

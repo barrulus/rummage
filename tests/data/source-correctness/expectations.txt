@@ -42,3 +42,5 @@ jumps.js 10 3 0 complete
 opencl.cl 4 1 0 complete
 shader.glsl 5 1 0 complete
 Makefile 4 1 0 complete
+php.php 5 2 0 complete
+stats.r 2 1 0 complete

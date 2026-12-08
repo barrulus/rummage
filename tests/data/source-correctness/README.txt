@@ -10,7 +10,7 @@ HTML script/style boundary lines belong to HTML. Embedded counts have disjoint
 ownership. The test checks totals, physical-file counts and aggregation invariants.
 Files with status syntax must be omitted entirely with CodeIssue::syntax.
 
-Coverage: all 27 registered languages, plus explicit unsupported constructs.
+Coverage: all 36 registered languages, plus explicit unsupported constructs.
 identifiers.nix: apostrophes are identifier characters, not string delimiters.
 interpolation.nix: escaped indented interpolation, nested strings and comments.
 escaped.sh: escaped quote/hash, continued word and ANSI-C quoting.
@@ -36,6 +36,8 @@ block.rb: column-zero =begin/=end comments.
 opencl.cl: a C-family kernel with // and /* */ comments.
 shader.glsl: a GLSL fragment shader with preprocessor and comments.
 Makefile: assignments, a tab-indented recipe, $(VAR) references and comments.
+php.php: //, # and /* */ comments, a #[Attribute] annotation and strings.
+stats.r: # comments, assignment and a trailing comment.
 Other fixtures exercise ordinary/raw/multiline quoting and embedded ownership.
 
 The Python, TOML, Bash, JavaScript and Nix fixtures were additionally accepted by
