@@ -90,7 +90,8 @@ void answer_picture(int socket, int file, const protocol::Request& request) {
     response.detail_length = static_cast<std::uint16_t>(detail.size());
     std::array<std::byte, sizeof(protocol::Response) + protocol::kMaxDetail> bytes{};
     std::memcpy(bytes.data(), &response, sizeof(response));
-    std::memcpy(bytes.data() + sizeof(response), detail.data(), detail.size());
+    std::ranges::copy(std::as_bytes(std::span{detail}),
+                      std::span{bytes}.subspan(sizeof(response)).begin());
     const std::array<int, 1> fds{pixels};
     static_cast<void>(
         protocol::send_packet(socket, std::span{bytes}.first(sizeof(response) + detail.size()),
@@ -297,9 +298,9 @@ int main(int argc, char** argv) {
             packet->close_fds();
             return 1;  // not rummage talking
         }
-        std::memcpy(&magic, packet->bytes.data(), sizeof(magic));
-        std::memcpy(&kind, packet->bytes.data() + sizeof(magic), sizeof(kind));
         const std::span<const std::byte> bytes = std::span{packet->bytes}.first(packet->length);
+        std::memcpy(&magic, bytes.data(), sizeof(magic));
+        std::memcpy(&kind, bytes.subspan(sizeof(magic), sizeof(kind)).data(), sizeof(kind));
         protocol::Request request;
         bool understood = magic == protocol::kRequestMagic;
         if (understood && kind == protocol::Kind::archive_list &&
