@@ -61,7 +61,7 @@ TEST_CASE("source stats: independently labelled lexical audit") {
         invariant(report);
         ++cases;
     }
-    CHECK(cases == 41);
+    CHECK(cases == 44);
 }
 
 TEST_CASE("source stats: python f-strings tolerate same-quote nesting (PEP 701)") {
@@ -94,6 +94,24 @@ TEST_CASE("source stats: shell command substitution tracks nesting and comments"
     // A line with both code and a comment counts as code, so only the '#' after
     // a word boundary is a real comment; the mid-word '#' and quoted '#' are text.
     CHECK(report.total == CodeCounts{5, 0, 0});
+    invariant(report);
+}
+
+TEST_CASE("source stats: shader and makefile languages map to lexical families") {
+    const TempDir dir;
+    dir.write("shader.hlsl", "// HLSL\nfloat4 main() : SV_Target { return 0.0; }\n");
+    dir.write("shader.metal", "// Metal\nkernel void k() {}\n");
+    dir.write("vert.vert", "#version 450\n// vertex\nvoid main() { gl_Position = vec4(0); }\n");
+    dir.write("GNUmakefile", "# gnumake\nall:\n\techo hi\n");
+    dir.write("src.mk", "# mk\nX = 1\n");
+    const auto report = scan_code(dir.path);
+    REQUIRE(report.complete());
+    CHECK(report.files == 5);
+    CHECK(report.total == CodeCounts{7, 5, 0});
+    CHECK(language(report, "HLSL").counts == CodeCounts{1, 1, 0});
+    CHECK(language(report, "Metal").counts == CodeCounts{1, 1, 0});
+    CHECK(language(report, "GLSL").counts == CodeCounts{2, 1, 0});
+    CHECK(language(report, "Makefile").counts == CodeCounts{3, 2, 0});
     invariant(report);
 }
 

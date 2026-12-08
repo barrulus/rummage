@@ -28,7 +28,8 @@ enum class Syntax {
     sql,
     cmake,
     ruby,
-    lua
+    lua,
+    make
 };
 
 struct Language {

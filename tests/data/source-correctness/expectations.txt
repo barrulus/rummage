@@ -39,3 +39,6 @@ regexp.rb 0 0 0 syntax
 interpolation.rb 0 0 0 syntax
 embedded-unicode.md 0 0 0 syntax
 jumps.js 10 3 0 complete
+opencl.cl 4 1 0 complete
+shader.glsl 5 1 0 complete
+Makefile 4 1 0 complete

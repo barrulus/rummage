@@ -32,6 +32,12 @@ constexpr Language registry[]{
     {"CMake", "cmake", "CMakeLists.txt", "cmake", Syntax::cmake},
     {"Ruby", "rb rake gemspec", "Gemfile Rakefile", "ruby rb", Syntax::ruby},
     {"Lua", "lua luau", "", "lua luau", Syntax::lua},
+    {"OpenCL", "cl opencl", "", "opencl", Syntax::c},
+    {"GLSL", "glsl vert frag comp geom tesc tese mesh task rgen rint rahit rchit rmiss rcall", "",
+     "glsl", Syntax::c},
+    {"HLSL", "hlsl fx fxh hlsli", "", "hlsl", Syntax::cpp},
+    {"Metal", "metal", "", "metal", Syntax::cpp},
+    {"Makefile", "mk make mak", "Makefile makefile GNUmakefile", "make makefile", Syntax::make},
 };
 
 bool word(std::string_view list, std::string_view value) {
@@ -664,7 +670,7 @@ CodeCounts Lexer::line(std::string_view text) {
     const bool nested = syntax == Syntax::rust || syntax == Syntax::sql;
     const bool hash = syntax == Syntax::python || syntax == Syntax::shell ||
                       syntax == Syntax::nix || syntax == Syntax::yaml || syntax == Syntax::toml ||
-                      syntax == Syntax::cmake || syntax == Syntax::ruby;
+                      syntax == Syntax::cmake || syntax == Syntax::ruby || syntax == Syntax::make;
     for (std::size_t i = 0; i < text.size();) {
         const auto rest = text.substr(i);
         if (block_depth) {
@@ -827,6 +833,12 @@ CodeCounts Lexer::line(std::string_view text) {
             continue;
         }
         code = true;
+        if (syntax == Syntax::make && text[i] == '\\') {
+            // A backslash escapes the next character (e.g. \# or \$) or, at end
+            // of line, continues the logical line.
+            i += i + 1 < text.size() ? 2U : 1U;
+            continue;
+        }
         if (!interpolations.empty()) {
             if (text[i] == '{') {
                 ++interpolations.back().braces;
@@ -1111,8 +1123,9 @@ CodeCounts Lexer::line(std::string_view text) {
             ++i;
             continue;
         }
-        if (text[i] == '"' ||
-            (text[i] == '\'' && syntax != Syntax::json && syntax != Syntax::nix) ||
+        if ((text[i] == '"' && syntax != Syntax::make) ||
+            (text[i] == '\'' && syntax != Syntax::json && syntax != Syntax::nix &&
+             syntax != Syntax::make) ||
             (text[i] == '`' && (syntax == Syntax::js || syntax == Syntax::go ||
                                 syntax == Syntax::shell || syntax == Syntax::sql))) {
             end = std::string(1, text[i]);

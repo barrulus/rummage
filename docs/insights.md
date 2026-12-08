@@ -134,6 +134,8 @@ refreshing cancels the old scan; obsolete results cannot replace the current vie
 | SQL | `.sql` |
 | CMake | `.cmake`, `CMakeLists.txt` |
 | Ruby / Lua | `.rb`, `.rake`, `.gemspec`, `Gemfile`, `Rakefile` / `.lua`, `.luau` |
+| OpenCL / GLSL / HLSL / Metal | `.cl`, `.opencl` / `.glsl`, `.vert`, `.frag`, `.comp`, `.geom`, `.tesc`, `.tese`, `.mesh`, `.task`, ray-tracing stages / `.hlsl`, `.fx`, `.fxh`, `.hlsli` / `.metal` |
+| Makefile | `Makefile`, `makefile`, `GNUmakefile`, `.mk`, `.make`, `.mak` |
 
 Extensions are case-insensitive except the explicit `.C`/`.H` distinction. A `.h`
 file is classified as C using the shared C/C++ comment syntax; this does not infer
@@ -213,7 +215,7 @@ Detection of unsupported syntax is conservative, not exhaustive. Other malformed
 source is counted lexically; a complete scan indicates that no scan failure or
 recognized unsupported construct was encountered, not proof of valid source or
 full compiler grammar coverage. The independently labelled fixtures in
-`tests/data/source-correctness` specify the audited cases for all 22 languages.
+`tests/data/source-correctness` specify the audited cases for all 27 languages.
 
 ### Repository scope and incomplete results
 
