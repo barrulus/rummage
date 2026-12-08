@@ -745,6 +745,7 @@ void InsightsView::rebuild() {
             rows_.push_back(std::move(other));
         }
     }
+    rebuild_folder_colors();
     finish_rows();
     // Creating a Folder can redraw synchronously. Publish the new rows first so that
     // repaint cannot consume chart invalidation while the previous rows are still present.
@@ -1272,8 +1273,8 @@ void InsightsView::draw(ui::Renderer& renderer, const ui::Rect& bounds,
     if (source_view()) {
         // Shared scale and legend: parent rows contain only their own language;
         // indented embedded-language rows contribute separately to the total.
-        const std::array accents{ui::Color::rgb(0x7AA2F7), ui::Color::rgb(0x9ECE6A),
-                                 ui::Color::rgb(0xE0AF68)};
+        const std::array accents{ui::Color::rgb(0x579DFA), ui::Color::rgb(0x7BCC59),
+                                 ui::Color::rgb(0xF2B84B)};
         const std::array labels{i18n::tr("Code"), i18n::tr("Comments"), i18n::tr("Blanks")};
         const auto stack = [&](ui::Rect rect, const platform::CodeCounts& counts,
                                std::uint64_t total, float opacity = 1.0F) {
@@ -1316,7 +1317,9 @@ void InsightsView::draw(ui::Renderer& renderer, const ui::Rect& bounds,
                                 list_.width - 20, 40};
             const auto id = std::format("row:{}", i);
             const auto accent = row_color(row, palette, mime);
-            stack(rect, row.code, code_ ? code_->total.lines() : 0, 0.12F);
+            stack(rect, row.code, code_ ? code_->total.lines() : 0, 0.30F);
+            stack({rect.x, rect.bottom() - 4, rect.width, 4}, row.code,
+                  code_ ? code_->total.lines() : 0);
             renderer.draw_box(rect, {.fill = palette.primary.with_alpha(selected(i)    ? 0.18F
                                                                         : hover_ == id ? 0.08F
                                                                                        : 0.0F),
@@ -1382,7 +1385,9 @@ void InsightsView::draw(ui::Renderer& renderer, const ui::Rect& bounds,
                       : 0;
             renderer.fill_rect(
                 {rect.x, rect.y, rect.width * std::clamp(share, 0.0F, 1.0F), rect.height},
-                accent.with_alpha(0.12F));
+                accent.with_alpha(0.30F));
+            renderer.fill_rect(
+                {rect.x, rect.bottom() - 4, rect.width * std::clamp(share, 0.0F, 1.0F), 4}, accent);
             renderer.draw_box(
                 rect, {.fill = palette.primary.with_alpha(
                            selected(i) ? 0.18F

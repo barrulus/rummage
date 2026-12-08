@@ -30,10 +30,12 @@ the breadcrumb above the content; Insights has no separate location bar.
 Numeric columns are right-aligned with fixed-width digits. Proportional row
 fills make quantities comparable without relying on tiny underlines.
 
-Map, Iris and file-type results use a consistent category palette and legend for
-folders, documents, code, images, audio, video, archives and other files. Age uses
-an ordered colour scale. Hover links chart segments and their rows in both
-directions. Tiny map entries share a More tile; labels that cannot fit are hidden,
+Map and Iris give folders distinct, stable colours, matched by their table bars.
+Outer Iris rings retain their branch’s hue with lighter shades at each depth.
+The multicolour Folders key denotes these branch colours; individual files and
+file-type results use the category palette for documents, code, images, audio,
+video, archives and other files. Age uses an ordered colour scale. Hover links
+chart segments and their rows in both directions. Tiny map entries share a More tile; labels that cannot fit are hidden,
 with the full name and amount shown in the chart's hover caption. The list remains
 scrollable, with a total item count rather than page navigation.
 

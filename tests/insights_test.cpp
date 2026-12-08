@@ -1630,3 +1630,62 @@ TEST_CASE("insights: file category colours have stable semantic meaning") {
     CHECK(insight_category("a.PNG", false, *mime) == InsightCategory::images);
     CHECK(insight_category("a.py", true, *mime) == InsightCategory::folders);
 }
+
+TEST_CASE("insights: folder colours distinguish branches and survive sorting and view changes") {
+    constexpr int width = 760, height = 920;
+    rummage::ui::Offscreen offscreen{width, height};
+    const TempDir dir;
+    const std::array names{"Projects", "Pictures", "Music", "Videos", "Documents", "Archives"};
+    for (std::size_t i = 0; i < names.size(); ++i) {
+        fs::create_directories(dir.path / names[i] / "nested/deeper");
+        dir.write(std::string{names[i]} + "/nested/deeper/data.bin",
+                  std::string((i + 1) * 1000, 'x'));
+        dir.write(std::string{names[i]} + "/notes.txt", std::string((i + 1) * 500, 'x'));
+    }
+    rummage::core::EventLoop loop;
+    rummage::core::WorkerPool pool{loop, 1};
+    InsightsView view{loop, pool, [] {}};
+    view.open(dir.path, false, {}, InsightsView::View::space);
+    REQUIRE(until(loop, [&] { return !view.loading(); }));
+    view.set_iris_motion(0);
+    rummage::ui::FontSystem fonts;
+    rummage::ui::Renderer renderer{fonts};
+    rummage::ui::IconSet icons{fonts};
+    const auto mime = rummage::fs::MimeDatabase::load();
+    auto palette = rummage::theme::desktop_palette({.dark = true, .accent = {}});
+    palette.surface = rummage::ui::Color::rgb(0x1E1F21);
+    const auto draw = [&](const std::string& name) {
+        renderer.begin_frame(width, height, 1, palette.surface);
+        view.draw(renderer, {0, 0, width, height}, palette, icons, *mime);
+        renderer.end_frame();
+        capture(name, width, height);
+    };
+    const auto colours = [&] {
+        std::array<std::array<unsigned char, 4>, names.size()> result{};
+        for (std::size_t i = 0; i < names.size(); ++i) {
+            const auto tile = view.control_bounds(std::format("tile:{}", row(view, names[i])));
+            REQUIRE_FALSE(tile.empty());
+            glReadPixels(static_cast<int>(tile.x + 8), height - 1 - static_cast<int>(tile.y + 8), 1,
+                         1, GL_RGBA, GL_UNSIGNED_BYTE, result[i].data());
+        }
+        return result;
+    };
+    draw("branches-map-dark");
+    const auto original = colours();
+    auto unique = original;
+    std::ranges::sort(unique);
+    CHECK(std::unique(unique.begin(), unique.end()) == unique.end());
+    view.set_sort(InsightsView::SortKey::name, false);
+    draw("branches-map-sorted");
+    CHECK(colours() == original);
+    view.set_view(InsightsView::View::iris);
+    draw("branches-iris-dark");
+    view.set_view(InsightsView::View::space);
+    draw("branches-map-returned");
+    CHECK(colours() == original);
+    palette = rummage::theme::desktop_palette({.dark = false, .accent = {}});
+    draw("branches-map-light");
+    view.set_view(InsightsView::View::iris);
+    draw("branches-iris-light");
+    CHECK(glGetError() == GL_NO_ERROR);
+}
