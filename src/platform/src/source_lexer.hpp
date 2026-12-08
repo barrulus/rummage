@@ -99,7 +99,8 @@ struct Lexer {
         block,
         ambiguous,
         bracket,
-        interpolation
+        interpolation,
+        jsx_expr
     };
 
     struct JsContext {
@@ -108,6 +109,14 @@ struct Lexer {
     };
 
     std::vector<JsContext> js_context;
+
+    struct JsxFrame {
+        bool children{false};
+        unsigned base{0};
+    };
+
+    std::vector<JsxFrame> jsx_stack;
+    unsigned jsx_expr_depth{0};
     enum class JsGoal { expression, value, ambiguous };
     JsGoal js_goal{JsGoal::expression};
     bool js_statement{true}, js_property{false}, js_control{false}, js_label{false};

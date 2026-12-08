@@ -197,7 +197,8 @@ closing quotes, XML CDATA, SQL doubled quotes, `E` strings, dollar strings and n
 comments, Ruby `=begin`/`=end` comments, and CMake/Lua bracket strings and comments.
 Lua `\z` whitespace escapes and C/C++ continued line comments are recognized.
 JavaScript/TypeScript track token context for regex versus division, control
-parentheses across lines, and nested template interpolation expressions.
+parentheses across lines, nested template interpolation expressions, and JSX/TSX
+elements (tags, attributes, {…} expressions and fragments).
 
 Markdown backtick/tilde fences (at most three leading spaces) recognize registry
 language names and common aliases. Repeated fences of the same language in one
@@ -218,9 +219,9 @@ with “unsupported source syntax”:
   and division because their string/regex interpretations need more grammar.
 - Java Unicode escape candidates (`\u`), including escaped occurrences: Unicode
   preprocessing can introduce comment delimiters and logical newlines.
-- Detected JSX/TSX markup, JavaScript escaped identifiers, Unicode-set (`v`) regexes,
-  or a slash whose regex/division context remains ambiguous. Unclosed ordinary
-  JavaScript strings without escaped newlines are also rejected.
+- JavaScript escaped identifiers, Unicode-set (`v`) regexes, or a slash whose
+  regex/division context remains ambiguous. Unclosed ordinary JavaScript strings
+  without escaped newlines are also rejected.
 - Multiline HTML script/style opening tags and C/C++ comment delimiters split by
   backslash-newline.
 

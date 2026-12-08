@@ -415,6 +415,66 @@ CodeCounts Lexer::javascript_line(std::string_view text) {
             ++i;
             continue;
         }
+        if (!jsx_stack.empty() && jsx_expr_depth == jsx_stack.back().base) {
+            code = true;
+            auto& frame = jsx_stack.back();
+            if (!frame.children) {
+                // JSX opening tag: attributes, expression values, then > or />.
+                if (text[i] == '"' || text[i] == '\'') {
+                    end.assign(1, text[i]);
+                    escaped = false;
+                    ++i;
+                } else if (text[i] == '{') {
+                    if (!push('}', JsKind::jsx_expr))
+                        break;
+                    ++jsx_expr_depth;
+                    js_goal = JsGoal::expression;
+                    js_statement = false;
+                    ++i;
+                } else if (text[i] == '>') {
+                    frame.children = true;
+                    ++i;
+                } else if (text[i] == '/' && rest.size() > 1 && text[i + 1] == '>') {
+                    jsx_stack.pop_back();
+                    js_goal = JsGoal::value;
+                    js_statement = false;
+                    i += 2;
+                } else {
+                    ++i;
+                }
+                continue;
+            }
+            // JSX children: text, nested elements, expressions and closing tags.
+            if (rest.starts_with("</")) {
+                jsx_stack.pop_back();
+                if (jsx_stack.empty()) {
+                    js_goal = JsGoal::value;
+                    js_statement = false;
+                }
+                i += 2;
+                while (i < text.size() && text[i] != '>')
+                    ++i;
+                if (i < text.size())
+                    ++i;
+            } else if (text[i] == '<') {
+                if (jsx_stack.size() == 256) {
+                    limited = true;
+                    break;
+                }
+                jsx_stack.push_back({false, jsx_expr_depth});
+                ++i;
+            } else if (text[i] == '{') {
+                if (!push('}', JsKind::jsx_expr))
+                    break;
+                ++jsx_expr_depth;
+                js_goal = JsGoal::expression;
+                js_statement = false;
+                ++i;
+            } else {
+                ++i;
+            }
+            continue;
+        }
         if (rest.starts_with("//")) {
             comment = true;
             break;
@@ -587,6 +647,8 @@ CodeCounts Lexer::javascript_line(std::string_view text) {
             if (kind == JsKind::interpolation) {
                 end = "`";
                 escaped = false;
+            } else if (kind == JsKind::jsx_expr) {
+                --jsx_expr_depth;
             }
             js_label = js_property = false;
         } else if (rest.starts_with("=>")) {
@@ -627,13 +689,23 @@ CodeCounts Lexer::javascript_line(std::string_view text) {
             js_statement = js_label = false;
             js_goal = JsGoal::value;
         } else {
-            if (text[i] == '\\' ||
-                (text[i] == '<' && js_goal == JsGoal::expression &&
-                 (language->name != "TypeScript" || jsx) && rest.size() > 1 &&
-                 (identifier(rest[1]) || rest[1] == '>')) ||
-                rest.starts_with("</")) {
+            if (text[i] == '\\') {
                 unsupported = true;
                 break;
+            }
+            if (text[i] == '<' && js_goal == JsGoal::expression &&
+                (language->name != "TypeScript" || jsx) && rest.size() > 1 &&
+                (identifier(rest[1]) || rest[1] == '>')) {
+                if (jsx_stack.size() == 256) {
+                    limited = true;
+                    break;
+                }
+                jsx_stack.push_back({false, jsx_expr_depth});
+                js_goal = JsGoal::value;
+                js_statement = js_label = js_property = false;
+                js_brace = JsKind::ambiguous;
+                ++i;
+                continue;
             }
             js_goal = JsGoal::expression;
             js_statement = js_label = js_property = false;

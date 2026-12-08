@@ -111,6 +111,25 @@ TEST_CASE("source stats: shell backtick substitution with quoting and comments")
     invariant(report);
 }
 
+TEST_CASE("source stats: jsx elements track nesting expressions and text") {
+    const TempDir dir;
+    dir.write("a.jsx",
+              "const x = <div className=\"box\">\n"
+              "  text // not a comment\n"
+              "{\n"
+              "  /* a comment */\n"
+              "}\n"
+              "  <span>{name}</span>\n"
+              "</div>;\n");
+    const auto report = scan_code(dir.path);
+    REQUIRE(report.complete());
+    CHECK(report.files == 1);
+    // '// not a comment' is JSX text, not a comment; '/* a comment */' is a real
+    // comment because it sits inside a {…} expression container.
+    CHECK(report.total == CodeCounts{6, 1, 0});
+    invariant(report);
+}
+
 TEST_CASE("source stats: shader and makefile languages map to lexical families") {
     const TempDir dir;
     dir.write("shader.hlsl", "// HLSL\nfloat4 main() : SV_Target { return 0.0; }\n");

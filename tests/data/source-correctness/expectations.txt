@@ -29,8 +29,8 @@ heredoc.rb 0 0 0 syntax
 percent.rb 0 0 0 syntax
 unicode.java 0 0 0 syntax
 multiline.html 0 0 0 syntax
-markup.jsx 0 0 0 syntax
-markup.tsx 0 0 0 syntax
+markup.jsx 1 0 0 complete
+markup.tsx 1 0 0 complete
 unicode_sets.js 0 0 0 syntax
 split.c 0 0 0 syntax
 substitution.sh 3 0 0 complete

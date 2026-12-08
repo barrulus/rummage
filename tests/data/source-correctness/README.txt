@@ -23,6 +23,7 @@ regexp.js: regex after control parentheses/blocks, division after calls/objects,
 functions and arrows; shift operators must not trigger JSX detection.
 jumps.js: newline-terminated break/continue/debugger statements before regexes.
 templates.js: comments inside nested template expression bodies versus string text.
+markup.jsx/.tsx: JSX text ('/*' and '//' are literal) versus comments inside {…} expressions.
 controls.py: a literal ESC byte in a valid string is not binary.
 fstring.py: replacement fields with nested quotes, doubled braces, format
 specs with nested widths, raw and nested f-strings, and a multiline f-string
