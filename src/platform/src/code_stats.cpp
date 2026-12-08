@@ -47,7 +47,7 @@ std::string code_issue_label(CodeIssue reason) {
         case CodeIssue::changed:
             return std::string{i18n::tr("files changed during analysis")};
         case CodeIssue::binary:
-            return std::string{i18n::tr("binary source files")};
+            return std::string{i18n::tr("contains binary data")};
         case CodeIssue::encoding:
             return std::string{i18n::tr("unsupported encoding")};
         case CodeIssue::long_line:
