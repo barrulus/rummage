@@ -97,6 +97,20 @@ TEST_CASE("source stats: shell command substitution tracks nesting and comments"
     invariant(report);
 }
 
+TEST_CASE("source stats: shell backtick substitution with quoting and comments") {
+    const TempDir dir;
+    dir.write("bt.sh",
+              "echo `echo \"# not comment\"`\n"
+              "out=\"`dirname $0`\"\n"
+              "x=`echo hi # comment\n"
+              "  more`\n");
+    const auto report = scan_code(dir.path);
+    REQUIRE(report.complete());
+    CHECK(report.files == 1);
+    CHECK(report.total == CodeCounts{4, 0, 0});
+    invariant(report);
+}
+
 TEST_CASE("source stats: shader and makefile languages map to lexical families") {
     const TempDir dir;
     dir.write("shader.hlsl", "// HLSL\nfloat4 main() : SV_Target { return 0.0; }\n");
@@ -318,6 +332,17 @@ TEST_CASE("source stats: unsafe and incomplete inputs never fabricate counts") {
     CHECK(report.files == 1);
     CHECK(report.total.lines() == 1);
     invariant(report);
+    // The drill-down listing groups offending files by reason.
+    CHECK(report.issue_groups.size() == 3);
+    for (const auto& group : report.issue_groups) {
+        REQUIRE(group.files.size() == 1);
+        if (group.reason == CodeIssue::binary)
+            CHECK(group.files.front() == "nul.py");
+        else if (group.reason == CodeIssue::encoding)
+            CHECK(group.files.front() == "encoding.rs");
+        else if (group.reason == CodeIssue::long_line)
+            CHECK(group.files.front() == "long.js");
+    }
     CHECK(scan_code(dir.path / "cycle/").error == CodeError::invalid_root);
     CHECK(scan_code(dir.path / "missing").error == CodeError::invalid_root);
     CHECK_FALSE(scan_code(dir.path, {.max_entries = 1}).complete());

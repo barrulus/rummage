@@ -833,8 +833,13 @@ CodeCounts Lexer::line(std::string_view text) {
                 end.clear();
                 i += arithmetic ? 3 : 2;
             } else if (syntax == Syntax::shell && end != "'" && rest.starts_with('`')) {
-                unsupported = true;
-                break;
+                if (shell_subs.size() == 256) {
+                    limited = true;
+                    break;
+                }
+                shell_subs.push_back({end, raw, verbatim, multiline, 0U, true});
+                end.clear();
+                ++i;
             } else if (syntax == Syntax::ruby && end == "\"" && rest.starts_with("#{")) {
                 unsupported = true;
                 break;
@@ -969,25 +974,39 @@ CodeCounts Lexer::line(std::string_view text) {
         }
         if (syntax == Syntax::shell) {
             if (!shell_subs.empty()) {
-                if (text[i] == '(') {
-                    ++shell_subs.back().depth;
-                    shell_word = false;
-                    ++i;
-                    continue;
-                }
-                if (text[i] == ')') {
-                    auto& frame = shell_subs.back();
-                    const bool closing = --frame.depth == 0;
-                    if (closing) {
+                if (shell_subs.back().backtick) {
+                    if (text[i] == '`') {
+                        auto& frame = shell_subs.back();
                         end = std::move(frame.end);
                         raw = frame.raw;
                         verbatim = frame.verbatim;
                         multiline = frame.multiline;
                         shell_subs.pop_back();
+                        shell_word = true;
+                        ++i;
+                        continue;
                     }
-                    shell_word = closing;
-                    ++i;
-                    continue;
+                } else {
+                    if (text[i] == '(') {
+                        ++shell_subs.back().depth;
+                        shell_word = false;
+                        ++i;
+                        continue;
+                    }
+                    if (text[i] == ')') {
+                        auto& frame = shell_subs.back();
+                        const bool closing = --frame.depth == 0;
+                        if (closing) {
+                            end = std::move(frame.end);
+                            raw = frame.raw;
+                            verbatim = frame.verbatim;
+                            multiline = frame.multiline;
+                            shell_subs.pop_back();
+                        }
+                        shell_word = closing;
+                        ++i;
+                        continue;
+                    }
                 }
             }
             if (rest.starts_with("$(")) {
@@ -1001,8 +1020,16 @@ CodeCounts Lexer::line(std::string_view text) {
                 i += arithmetic ? 3 : 2;
                 continue;
             }
-            if (rest.starts_with('`'))
-                unsupported = true;
+            if (rest.starts_with('`')) {
+                if (shell_subs.size() == 256) {
+                    limited = true;
+                    break;
+                }
+                shell_subs.push_back({std::string{}, false, false, false, 0U, true});
+                shell_word = true;
+                ++i;
+                continue;
+            }
             if (text[i] == '\\') {
                 if (i + 1 == text.size()) {
                     shell_continued = true;

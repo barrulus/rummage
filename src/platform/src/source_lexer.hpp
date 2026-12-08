@@ -85,6 +85,7 @@ struct Lexer {
         std::string end;
         bool raw, verbatim, multiline;
         unsigned depth{0};
+        bool backtick{false};
     };
 
     std::vector<Interpolation> interpolations;
