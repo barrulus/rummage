@@ -61,7 +61,7 @@ TEST_CASE("source stats: independently labelled lexical audit") {
         invariant(report);
         ++cases;
     }
-    CHECK(cases == 46);
+    CHECK(cases == 51);
 }
 
 TEST_CASE("source stats: python f-strings tolerate same-quote nesting (PEP 701)") {
@@ -135,6 +135,31 @@ TEST_CASE("source stats: modern language extensions map to lexical families") {
     CHECK(language(report, "Zig").counts == CodeCounts{1, 1, 0});
     CHECK(language(report, "Objective-C++").counts == CodeCounts{1, 1, 0});
     CHECK(language(report, "Elixir").counts == CodeCounts{1, 1, 0});
+    invariant(report);
+}
+
+TEST_CASE("source stats: additional language extensions resolve to families") {
+    const TempDir dir;
+    dir.write("k.cu", "// cuda\n__global__ void k() {}\n");
+    dir.write("j.jl", "# julia\nf(x) = x + 1\n");
+    dir.write("s.ps1", "# powershell\nWrite-Output 'hi'\n");
+    dir.write("e.elm", "-- elm\nmain = text \"hi\"\n");
+    dir.write("s.scm", "; scheme\n(display \"hi\")\n");
+    dir.write("p.pro", "% prolog\nfact(0,1).\n");
+    dir.write("g.groovy", "// groovy\ndef x = 1\n");
+    dir.write("t.tf", "# terraform\nresource \"x\" \"y\" {}\n");
+    const auto report = scan_code(dir.path);
+    REQUIRE(report.complete());
+    CHECK(report.files == 8);
+    CHECK(report.total == CodeCounts{8, 8, 0});
+    CHECK(language(report, "CUDA").counts == CodeCounts{1, 1, 0});
+    CHECK(language(report, "Julia").counts == CodeCounts{1, 1, 0});
+    CHECK(language(report, "PowerShell").counts == CodeCounts{1, 1, 0});
+    CHECK(language(report, "Elm").counts == CodeCounts{1, 1, 0});
+    CHECK(language(report, "Scheme").counts == CodeCounts{1, 1, 0});
+    CHECK(language(report, "Prolog").counts == CodeCounts{1, 1, 0});
+    CHECK(language(report, "Groovy").counts == CodeCounts{1, 1, 0});
+    CHECK(language(report, "HCL").counts == CodeCounts{1, 1, 0});
     invariant(report);
 }
 

@@ -47,6 +47,39 @@ constexpr Language registry[]{
     {"R", "r", "", "r rlang", Syntax::python},
     {"Elixir", "ex exs", "", "elixir ex", Syntax::python},
     {"PHP", "php phtml", "", "php", Syntax::php},
+    {"CUDA", "cu cuh", "", "cuda", Syntax::c},
+    {"Vala", "vala vapi", "", "vala", Syntax::c},
+    {"Solidity", "sol", "", "solidity", Syntax::c},
+    {"Verilog", "v vh sv svh", "", "verilog systemverilog", Syntax::c},
+    {"Odin", "odin", "", "odin", Syntax::c},
+    {"Protocol Buffers", "proto", "", "protobuf proto", Syntax::c},
+    {"Cython", "pyx pxd pxi", "", "cython", Syntax::python},
+    {"Julia", "jl", "", "julia", Syntax::python},
+    {"Crystal", "cr", "", "crystal", Syntax::python},
+    {"Nim", "nim nims", "", "nim", Syntax::python},
+    {"PowerShell", "ps1 psm1 psd1", "", "powershell", Syntax::python},
+    {"Tcl", "tcl", "", "tcl", Syntax::python},
+    {"Awk", "awk", "", "awk", Syntax::python},
+    {"Perl", "pl pm t", "", "perl", Syntax::python},
+    {"CoffeeScript", "coffee", "", "coffeescript coffee", Syntax::python},
+    {"Haskell", "hs lhs", "", "haskell hs", Syntax::haskell},
+    {"Elm", "elm", "", "elm", Syntax::haskell},
+    {"PureScript", "purs", "", "purescript purs", Syntax::haskell},
+    {"VHDL", "vhd vhdl", "", "vhdl", Syntax::haskell},
+    {"Common Lisp", "lisp lsp", "", "lisp common-lisp", Syntax::lisp},
+    {"Emacs Lisp", "el", "", "emacs-lisp elisp", Syntax::lisp},
+    {"Clojure", "clj cljs cljc edn", "", "clojure", Syntax::lisp},
+    {"Scheme", "scm ss", "", "scheme", Syntax::lisp},
+    {"Racket", "rkt", "", "racket", Syntax::lisp},
+    {"Assembly", "asm s", "", "assembly asm", Syntax::lisp},
+    {"Erlang", "erl hrl", "", "erlang", Syntax::erlang},
+    {"Prolog", "pro", "", "prolog", Syntax::erlang},
+    {"TeX", "tex sty cls bib", "", "tex latex", Syntax::erlang},
+    {"Fortran", "f f77 f90 f95 f03 f08 for fpp", "", "fortran", Syntax::fortran},
+    {"Visual Basic", "vb vbs bas", "", "visual-basic vb vbscript vba", Syntax::basic},
+    {"Groovy", "groovy gvy gy gsh", "", "groovy", Syntax::php},
+    {"HCL", "tf tfvars hcl", "", "hcl terraform", Syntax::php},
+    {"Thrift", "thrift", "", "thrift", Syntax::php},
 };
 
 bool word(std::string_view list, std::string_view value) {
@@ -676,6 +709,7 @@ CodeCounts Lexer::line(std::string_view text) {
     const bool slash = syntax == Syntax::c || syntax == Syntax::cpp || syntax == Syntax::rust ||
                        syntax == Syntax::js || syntax == Syntax::java || syntax == Syntax::csharp ||
                        syntax == Syntax::go || syntax == Syntax::php;
+    const bool dash = syntax == Syntax::sql || syntax == Syntax::lua || syntax == Syntax::haskell;
     const bool nested = syntax == Syntax::rust || syntax == Syntax::sql;
     const bool hash = syntax == Syntax::python || syntax == Syntax::shell ||
                       syntax == Syntax::nix || syntax == Syntax::yaml || syntax == Syntax::toml ||
@@ -823,9 +857,11 @@ CodeCounts Lexer::line(std::string_view text) {
                 continue;
             }
         }
-        if ((slash && rest.starts_with("//")) ||
-            (syntax == Syntax::sql && rest.starts_with("--")) ||
-            (syntax == Syntax::lua && rest.starts_with("--")) ||
+        if ((slash && rest.starts_with("//")) || (dash && rest.starts_with("--")) ||
+            (syntax == Syntax::lisp && text[i] == ';') ||
+            (syntax == Syntax::erlang && text[i] == '%') ||
+            (syntax == Syntax::fortran && text[i] == '!') ||
+            (syntax == Syntax::basic && text[i] == '\'') ||
             (hash && text[i] == '#' && (syntax != Syntax::shell || !shell_word) &&
              (syntax != Syntax::yaml || i == 0 || space(text[i - 1])) &&
              (syntax != Syntax::php || !rest.starts_with("#[")))) {
@@ -836,11 +872,13 @@ CodeCounts Lexer::line(std::string_view text) {
         }
         if (((slash || syntax == Syntax::css || syntax == Syntax::nix || syntax == Syntax::sql) &&
              rest.starts_with("/*")) ||
-            ((syntax == Syntax::html || syntax == Syntax::xml) && rest.starts_with("<!--"))) {
-            block_end = rest.starts_with("<!--") ? "-->" : "*/";
+            ((syntax == Syntax::html || syntax == Syntax::xml) && rest.starts_with("<!--")) ||
+            (syntax == Syntax::haskell && rest.starts_with("{-"))) {
+            block_end =
+                rest.starts_with("<!--") ? "-->" : (syntax == Syntax::haskell ? "-}" : "*/");
             block_depth = 1;
             comment = true;
-            i += block_end == "-->" ? 4U : 2U;
+            i += rest.starts_with("<!--") ? 4U : 2U;
             continue;
         }
         code = true;
@@ -1136,7 +1174,7 @@ CodeCounts Lexer::line(std::string_view text) {
         }
         if ((text[i] == '"' && syntax != Syntax::make) ||
             (text[i] == '\'' && syntax != Syntax::json && syntax != Syntax::nix &&
-             syntax != Syntax::make) ||
+             syntax != Syntax::make && syntax != Syntax::lisp) ||
             (text[i] == '`' && (syntax == Syntax::js || syntax == Syntax::go ||
                                 syntax == Syntax::shell || syntax == Syntax::sql))) {
             end = std::string(1, text[i]);

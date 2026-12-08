@@ -44,3 +44,8 @@ shader.glsl 5 1 0 complete
 Makefile 4 1 0 complete
 php.php 5 2 0 complete
 stats.r 2 1 0 complete
+example.hs 1 1 0 complete
+example.clj 1 1 0 complete
+example.erl 1 1 0 complete
+example.f90 3 1 0 complete
+example.vb 5 1 0 complete

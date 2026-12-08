@@ -140,6 +140,14 @@ refreshing cancels the old scan; obsolete results cannot replace the current vie
 | Swift / Dart / Zig | `.swift` / `.dart` / `.zig` |
 | Objective-C++ | `.mm` |
 | R / Elixir / PHP | `.r`, `.R` / `.ex`, `.exs` / `.php`, `.phtml` |
+| CUDA / Verilog / Solidity / Vala / Odin / Protobuf | `.cu`, `.cuh` / `.v`, `.vh`, `.sv`, `.svh` / `.sol` / `.vala`, `.vapi` / `.odin` / `.proto` |
+| Cython / Julia / Crystal / Nim | `.pyx`, `.pxd`, `.pxi` / `.jl` / `.cr` / `.nim`, `.nims` |
+| PowerShell / Tcl / Awk / Perl / CoffeeScript | `.ps1`, `.psm1`, `.psd1` / `.tcl` / `.awk` / `.pl`, `.pm`, `.t` / `.coffee` |
+| Haskell / Elm / PureScript / VHDL | `.hs`, `.lhs` / `.elm` / `.purs` / `.vhd`, `.vhdl` |
+| Lisp / Clojure / Scheme / Racket / Assembly | `.lisp`, `.lsp`, `.el` / `.clj`, `.cljs`, `.cljc`, `.edn` / `.scm`, `.ss` / `.rkt` / `.asm`, `.s` |
+| Erlang / Prolog / TeX | `.erl`, `.hrl` / `.pro` / `.tex`, `.sty`, `.cls`, `.bib` |
+| Fortran / Visual Basic | `.f`, `.f77`, `.f90`, `.f95`, `.for` / `.vb`, `.vbs`, `.bas` |
+| Groovy / HCL / Thrift | `.groovy`, `.gvy` / `.tf`, `.tfvars`, `.hcl` / `.thrift` |
 
 Extensions are case-insensitive except the explicit `.C`/`.H` distinction. A `.h`
 file is classified as C using the shared C/C++ comment syntax; this does not infer
@@ -219,7 +227,7 @@ Detection of unsupported syntax is conservative, not exhaustive. Other malformed
 source is counted lexically; a complete scan indicates that no scan failure or
 recognized unsupported construct was encountered, not proof of valid source or
 full compiler grammar coverage. The independently labelled fixtures in
-`tests/data/source-correctness` specify the audited cases for all 36 languages.
+`tests/data/source-correctness` specify the audited cases for all 69 languages.
 
 ### Repository scope and incomplete results
 

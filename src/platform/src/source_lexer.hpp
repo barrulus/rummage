@@ -30,7 +30,12 @@ enum class Syntax {
     ruby,
     lua,
     make,
-    php
+    php,
+    haskell,
+    lisp,
+    erlang,
+    fortran,
+    basic
 };
 
 struct Language {
