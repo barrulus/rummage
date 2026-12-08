@@ -154,6 +154,8 @@ refreshing cancels the old scan; obsolete results cannot replace the current vie
 | Ada / QML / GraphQL | `.adb`, `.ads` / `.qml`, `.qmltypes` / `.graphql`, `.gql` |
 | Starlark / Raku / Nginx | `.bzl`, `.star`, `BUILD`, `WORKSPACE` / `.raku`, `.rakumod`, `.p6` / `.conf` |
 | Svelte / Vue | `.svelte` / `.vue` |
+| Jinja / Twig | `.j2`, `.jinja`, `.jinja2` / `.twig` |
+| M4 / Autoconf | `.m4`, `.ac`, `configure.ac`, `configure.in`, `aclocal.m4` |
 
 Extensions are case-insensitive except the explicit `.C`/`.H` distinction. A `.h`
 file is classified as C using the shared C/C++ comment syntax; this does not infer
@@ -233,7 +235,7 @@ Detection of unsupported syntax is conservative, not exhaustive. Other malformed
 source is counted lexically; a complete scan indicates that no scan failure or
 recognized unsupported construct was encountered, not proof of valid source or
 full compiler grammar coverage. The independently labelled fixtures in
-`tests/data/source-correctness` specify the audited cases for all 86 languages.
+`tests/data/source-correctness` specify the audited cases for all 89 languages.
 
 ### Repository scope and incomplete results
 

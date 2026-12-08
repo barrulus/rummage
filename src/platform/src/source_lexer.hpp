@@ -38,7 +38,10 @@ enum class Syntax {
     basic,
     ocaml,
     fsharp,
-    batch
+    batch,
+    powershell,
+    jinja,
+    m4
 };
 
 struct Language {

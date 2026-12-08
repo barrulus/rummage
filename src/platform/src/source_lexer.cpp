@@ -57,7 +57,7 @@ constexpr Language registry[]{
     {"Julia", "jl", "", "julia", Syntax::python},
     {"Crystal", "cr", "", "crystal", Syntax::python},
     {"Nim", "nim nims", "", "nim", Syntax::python},
-    {"PowerShell", "ps1 psm1 psd1", "", "powershell", Syntax::python},
+    {"PowerShell", "ps1 psm1 psd1", "", "powershell", Syntax::powershell},
     {"Tcl", "tcl", "", "tcl", Syntax::python},
     {"Awk", "awk", "", "awk", Syntax::python},
     {"Perl", "pl pm t", "", "perl", Syntax::python},
@@ -97,6 +97,9 @@ constexpr Language registry[]{
     {"Nginx", "conf", "", "nginx", Syntax::python},
     {"Svelte", "svelte", "", "svelte", Syntax::html},
     {"Vue", "vue", "", "vue", Syntax::html},
+    {"Jinja", "j2 jinja jinja2", "", "jinja jinja2", Syntax::jinja},
+    {"Twig", "twig", "", "twig", Syntax::jinja},
+    {"M4", "m4 ac", "configure.ac configure.in aclocal.m4", "m4 autoconf", Syntax::m4},
 };
 
 bool word(std::string_view list, std::string_view value) {
@@ -737,7 +740,7 @@ CodeCounts Lexer::line(std::string_view text) {
     const bool hash = syntax == Syntax::python || syntax == Syntax::shell ||
                       syntax == Syntax::nix || syntax == Syntax::yaml || syntax == Syntax::toml ||
                       syntax == Syntax::cmake || syntax == Syntax::ruby || syntax == Syntax::make ||
-                      syntax == Syntax::php;
+                      syntax == Syntax::php || syntax == Syntax::powershell || syntax == Syntax::m4;
     for (std::size_t i = 0; i < text.size();) {
         const auto rest = text.substr(i);
         if (block_depth) {
@@ -887,6 +890,9 @@ CodeCounts Lexer::line(std::string_view text) {
             (syntax == Syntax::erlang && text[i] == '%') ||
             (syntax == Syntax::fortran && text[i] == '!') ||
             (syntax == Syntax::basic && text[i] == '\'') ||
+            (syntax == Syntax::m4 && rest.starts_with("dnl") &&
+             (i == 0 || !identifier(text[i - 1])) &&
+             (i + 3 == text.size() || !identifier(text[i + 3]))) ||
             (hash && text[i] == '#' && (syntax != Syntax::shell || !shell_word) &&
              (syntax != Syntax::yaml || i == 0 || space(text[i - 1])) &&
              (syntax != Syntax::php || !rest.starts_with("#[")))) {
@@ -899,7 +905,9 @@ CodeCounts Lexer::line(std::string_view text) {
              rest.starts_with("/*")) ||
             ((syntax == Syntax::html || syntax == Syntax::xml) && rest.starts_with("<!--")) ||
             ((syntax == Syntax::haskell || syntax == Syntax::ocaml || syntax == Syntax::fsharp) &&
-             (rest.starts_with("{-") || rest.starts_with("(*")))) {
+             (rest.starts_with("{-") || rest.starts_with("(*"))) ||
+            (syntax == Syntax::powershell && rest.starts_with("<#")) ||
+            (syntax == Syntax::jinja && rest.starts_with("{#"))) {
             if (rest.starts_with("<!--")) {
                 block_open = "<!--";
                 block_end = "-->";
@@ -912,6 +920,14 @@ CodeCounts Lexer::line(std::string_view text) {
                 block_open = "(*";
                 block_end = "*)";
                 block_nested = true;
+            } else if (rest.starts_with("<#")) {
+                block_open = "<#";
+                block_end = "#>";
+                block_nested = false;
+            } else if (rest.starts_with("{#")) {
+                block_open = "{#";
+                block_end = "#}";
+                block_nested = false;
             } else {
                 block_open = "/*";
                 block_end = "*/";
@@ -1213,9 +1229,11 @@ CodeCounts Lexer::line(std::string_view text) {
             ++i;
             continue;
         }
-        if ((text[i] == '"' && syntax != Syntax::make && syntax != Syntax::batch) ||
+        if ((text[i] == '"' && syntax != Syntax::make && syntax != Syntax::batch &&
+             syntax != Syntax::m4) ||
             (text[i] == '\'' && syntax != Syntax::json && syntax != Syntax::nix &&
-             syntax != Syntax::make && syntax != Syntax::lisp && syntax != Syntax::batch) ||
+             syntax != Syntax::make && syntax != Syntax::lisp && syntax != Syntax::batch &&
+             syntax != Syntax::m4) ||
             (text[i] == '`' && (syntax == Syntax::js || syntax == Syntax::go ||
                                 syntax == Syntax::shell || syntax == Syntax::sql))) {
             end = std::string(1, text[i]);
