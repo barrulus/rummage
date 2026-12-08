@@ -49,3 +49,6 @@ example.clj 1 1 0 complete
 example.erl 1 1 0 complete
 example.f90 3 1 0 complete
 example.vb 5 1 0 complete
+example.ml 1 1 0 complete
+example.fs 1 1 0 complete
+example.bat 2 2 0 complete

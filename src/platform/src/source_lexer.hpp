@@ -35,7 +35,10 @@ enum class Syntax {
     lisp,
     erlang,
     fortran,
-    basic
+    basic,
+    ocaml,
+    fsharp,
+    batch
 };
 
 struct Language {
@@ -51,8 +54,9 @@ struct Lexer {
     explicit Lexer(const Language* value) : language{value} {}
 
     const Language* language;
-    std::string end, block_end;
+    std::string end, block_end, block_open;
     unsigned block_depth{0};
+    bool block_nested{false};
     bool escaped{false}, verbatim{false}, raw{false}, multiline{false}, fstring{false};
     bool backslash_verbatim{false}, lua_space_escape{false}, yaml_pending{false};
     bool continued_comment{false}, in_tag{false}, limited{false}, unsupported{false};

@@ -61,7 +61,7 @@ TEST_CASE("source stats: independently labelled lexical audit") {
         invariant(report);
         ++cases;
     }
-    CHECK(cases == 51);
+    CHECK(cases == 54);
 }
 
 TEST_CASE("source stats: python f-strings tolerate same-quote nesting (PEP 701)") {
@@ -160,6 +160,29 @@ TEST_CASE("source stats: additional language extensions resolve to families") {
     CHECK(language(report, "Prolog").counts == CodeCounts{1, 1, 0});
     CHECK(language(report, "Groovy").counts == CodeCounts{1, 1, 0});
     CHECK(language(report, "HCL").counts == CodeCounts{1, 1, 0});
+    invariant(report);
+}
+
+TEST_CASE("source stats: ocaml fsharp batch and config languages resolve") {
+    const TempDir dir;
+    dir.write("a.gd", "# gdscript\nextends Node\n");
+    dir.write("Dockerfile", "# docker\nFROM alpine\n");
+    dir.write("justfile", "# just\nbuild:\n\techo hi\n");
+    dir.write("a.adb", "-- ada\nprocedure Hello is begin null; end;\n");
+    dir.write("a.graphql", "# graphql\ntype Query { hi: String }\n");
+    dir.write("a.qml", "// qml\nimport QtQuick\n");
+    dir.write("a.raku", "# raku\nsay 'hi';\n");
+    const auto report = scan_code(dir.path);
+    REQUIRE(report.complete());
+    CHECK(report.files == 7);
+    CHECK(report.total == CodeCounts{8, 7, 0});
+    CHECK(language(report, "GDScript").counts == CodeCounts{1, 1, 0});
+    CHECK(language(report, "Dockerfile").counts == CodeCounts{1, 1, 0});
+    CHECK(language(report, "Justfile").counts == CodeCounts{2, 1, 0});
+    CHECK(language(report, "Ada").counts == CodeCounts{1, 1, 0});
+    CHECK(language(report, "GraphQL").counts == CodeCounts{1, 1, 0});
+    CHECK(language(report, "QML").counts == CodeCounts{1, 1, 0});
+    CHECK(language(report, "Raku").counts == CodeCounts{1, 1, 0});
     invariant(report);
 }
 

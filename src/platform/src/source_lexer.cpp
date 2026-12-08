@@ -80,6 +80,23 @@ constexpr Language registry[]{
     {"Groovy", "groovy gvy gy gsh", "", "groovy", Syntax::php},
     {"HCL", "tf tfvars hcl", "", "hcl terraform", Syntax::php},
     {"Thrift", "thrift", "", "thrift", Syntax::php},
+    {"OCaml", "ml mli", "", "ocaml", Syntax::ocaml},
+    {"F#", "fs fsi fsx", "", "fsharp f#", Syntax::fsharp},
+    {"Mathematica", "wl wls", "", "mathematica wolfram", Syntax::ocaml},
+    {"Standard ML", "sml sig fun", "", "standard-ml sml", Syntax::ocaml},
+    {"Batch", "bat cmd", "", "batch bat dos", Syntax::batch},
+    {"GDScript", "gd", "", "gdscript", Syntax::python},
+    {"Meson", "", "meson.build meson_options.txt", "meson", Syntax::python},
+    {"Dockerfile", "", "Dockerfile Containerfile", "dockerfile docker", Syntax::python},
+    {"Justfile", "just", "justfile Justfile .justfile", "just justfile", Syntax::make},
+    {"Ada", "adb ads", "", "ada", Syntax::haskell},
+    {"QML", "qml qmltypes", "", "qml", Syntax::c},
+    {"GraphQL", "graphql gql", "", "graphql", Syntax::python},
+    {"Starlark", "bzl star", "BUILD BUILD.bazel WORKSPACE", "starlark bazel", Syntax::python},
+    {"Raku", "raku rakumod rakutest p6 pm6 pod6", "", "raku perl6", Syntax::python},
+    {"Nginx", "conf", "", "nginx", Syntax::python},
+    {"Svelte", "svelte", "", "svelte", Syntax::html},
+    {"Vue", "vue", "", "vue", Syntax::html},
 };
 
 bool word(std::string_view list, std::string_view value) {
@@ -702,13 +719,19 @@ CodeCounts Lexer::line(std::string_view text) {
     if (syntax == Syntax::json)
         return stripped.empty() ? CodeCounts{0, 0, 1} : CodeCounts{1, 0, 0};
     bool code = false, comment = false, python_fstring = false;
+    if (syntax == Syntax::batch) {
+        const auto folded = lower(stripped);
+        if (folded.starts_with("::") ||
+            (folded.starts_with("rem") && (folded.size() == 3 || space(folded[3]))))
+            return {0, 1, 0};
+    }
     if (continued_comment) {
         continued_comment = text.ends_with('\\');
         return stripped.empty() ? CodeCounts{0, 0, 1} : CodeCounts{0, 1, 0};
     }
     const bool slash = syntax == Syntax::c || syntax == Syntax::cpp || syntax == Syntax::rust ||
                        syntax == Syntax::js || syntax == Syntax::java || syntax == Syntax::csharp ||
-                       syntax == Syntax::go || syntax == Syntax::php;
+                       syntax == Syntax::go || syntax == Syntax::php || syntax == Syntax::fsharp;
     const bool dash = syntax == Syntax::sql || syntax == Syntax::lua || syntax == Syntax::haskell;
     const bool nested = syntax == Syntax::rust || syntax == Syntax::sql;
     const bool hash = syntax == Syntax::python || syntax == Syntax::shell ||
@@ -719,7 +742,9 @@ CodeCounts Lexer::line(std::string_view text) {
         const auto rest = text.substr(i);
         if (block_depth) {
             comment = true;
-            const auto next = nested ? text.find_first_of("/*", i) : text.find(block_end, i);
+            const auto next = block_nested
+                                  ? std::min(text.find(block_open, i), text.find(block_end, i))
+                                  : text.find(block_end, i);
             if (next == text.npos) {
                 if ((syntax == Syntax::c || syntax == Syntax::cpp) && text.ends_with("*\\"))
                     unsupported = true;
@@ -732,9 +757,9 @@ CodeCounts Lexer::line(std::string_view text) {
             if (rest.starts_with(block_end)) {
                 i += block_end.size();
                 --block_depth;
-            } else if (nested && rest.starts_with("/*")) {
+            } else if (block_nested && rest.starts_with(block_open)) {
                 ++block_depth;
-                i += 2;
+                i += block_open.size();
             } else
                 ++i;
             continue;
@@ -873,12 +898,28 @@ CodeCounts Lexer::line(std::string_view text) {
         if (((slash || syntax == Syntax::css || syntax == Syntax::nix || syntax == Syntax::sql) &&
              rest.starts_with("/*")) ||
             ((syntax == Syntax::html || syntax == Syntax::xml) && rest.starts_with("<!--")) ||
-            (syntax == Syntax::haskell && rest.starts_with("{-"))) {
-            block_end =
-                rest.starts_with("<!--") ? "-->" : (syntax == Syntax::haskell ? "-}" : "*/");
+            ((syntax == Syntax::haskell || syntax == Syntax::ocaml || syntax == Syntax::fsharp) &&
+             (rest.starts_with("{-") || rest.starts_with("(*")))) {
+            if (rest.starts_with("<!--")) {
+                block_open = "<!--";
+                block_end = "-->";
+                block_nested = false;
+            } else if (rest.starts_with("{-")) {
+                block_open = "{-";
+                block_end = "-}";
+                block_nested = true;
+            } else if (rest.starts_with("(*")) {
+                block_open = "(*";
+                block_end = "*)";
+                block_nested = true;
+            } else {
+                block_open = "/*";
+                block_end = "*/";
+                block_nested = nested;
+            }
             block_depth = 1;
             comment = true;
-            i += rest.starts_with("<!--") ? 4U : 2U;
+            i += block_open.size();
             continue;
         }
         code = true;
@@ -1172,9 +1213,9 @@ CodeCounts Lexer::line(std::string_view text) {
             ++i;
             continue;
         }
-        if ((text[i] == '"' && syntax != Syntax::make) ||
+        if ((text[i] == '"' && syntax != Syntax::make && syntax != Syntax::batch) ||
             (text[i] == '\'' && syntax != Syntax::json && syntax != Syntax::nix &&
-             syntax != Syntax::make && syntax != Syntax::lisp) ||
+             syntax != Syntax::make && syntax != Syntax::lisp && syntax != Syntax::batch) ||
             (text[i] == '`' && (syntax == Syntax::js || syntax == Syntax::go ||
                                 syntax == Syntax::shell || syntax == Syntax::sql))) {
             end = std::string(1, text[i]);
