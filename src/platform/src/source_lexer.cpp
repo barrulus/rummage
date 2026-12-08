@@ -929,8 +929,13 @@ CodeCounts Lexer::line(std::string_view text) {
                 end.clear();
                 ++i;
             } else if (syntax == Syntax::ruby && end == "\"" && rest.starts_with("#{")) {
-                unsupported = true;
-                break;
+                if (interpolations.size() == 256) {
+                    limited = true;
+                    break;
+                }
+                interpolations.push_back({end, raw, verbatim, multiline});
+                end.clear();
+                i += 2;
             } else if (syntax == Syntax::lua && !raw && rest.starts_with("\\z")) {
                 lua_space_escape = true;
                 i += 2;
@@ -1147,12 +1152,75 @@ CodeCounts Lexer::line(std::string_view text) {
         if ((syntax == Syntax::c || syntax == Syntax::cpp) && rest == "\\" && i > 0 &&
             (text[i - 1] == '/' || text[i - 1] == '*'))
             unsupported = true;
-        if (syntax == Syntax::ruby &&
-            (rest.starts_with("<<") || text[i] == '/' || text[i] == '`' ||
-             (rest.size() >= 3 && rest[0] == '%' &&
-              std::string_view{"qQwWiIrxs"}.find(rest[1]) != std::string_view::npos &&
-              !identifier(rest[2]))))
-            unsupported = true;
+        if (syntax == Syntax::ruby && rest.starts_with("<<") && rest.size() > 2 &&
+            (rest[2] == '-' || rest[2] == '~' || rest[2] == '\'' || rest[2] == '"' ||
+             identifier(rest[2]))) {
+            // Ruby heredoc: <<END, <<'END', <<"END", <<~END, <<-END.
+            std::size_t j = 2;
+            const bool tabs = rest[j] == '-' || rest[j] == '~';
+            if (tabs)
+                ++j;
+            std::string delimiter;
+            bool quoted = false;
+            char quote = 0;
+            while (j < rest.size() && delimiter.size() <= 256) {
+                const char c = rest[j];
+                if (!quote && !identifier(c) && c != '\'' && c != '"')
+                    break;
+                if (c == quote)
+                    quote = 0;
+                else if (!quote && (c == '\'' || c == '"')) {
+                    quoted = true;
+                    quote = c;
+                } else
+                    delimiter += c;
+                ++j;
+            }
+            if (quote || delimiter.empty())
+                unsupported = true;
+            else if (delimiter.size() <= 256 && heredocs.size() < 64)
+                heredocs.push_back({delimiter, tabs, quoted, {}, false, false});
+            else
+                limited = true;
+            i += j;
+            continue;
+        }
+        if (syntax == Syntax::ruby && rest.size() >= 3 && rest[0] == '%' &&
+            std::string_view{"qQwWiIrxs"}.find(rest[1]) != std::string_view::npos &&
+            !identifier(rest[2])) {
+            // Ruby percent literal: %q{...}, %w[...], %r/.../, etc.
+            const char open = rest[2];
+            const char close = open == '('   ? ')'
+                               : open == '[' ? ']'
+                               : open == '{' ? '}'
+                               : open == '<' ? '>'
+                                             : open;
+            end = std::string(1, close);
+            raw = multiline = true;
+            i += 3;
+            continue;
+        }
+        if (syntax == Syntax::ruby && text[i] == '`') {
+            end = "`";
+            raw = multiline = true;
+            ++i;
+            continue;
+        }
+        if (syntax == Syntax::ruby && text[i] == '/') {
+            std::size_t k = i;
+            while (k > 0 && space(text[k - 1]))
+                --k;
+            const char previous = k == 0 ? '\0' : text[k - 1];
+            // A slash after an operator, open delimiter or at the start of an
+            // expression begins a regex; otherwise it is division.
+            if (previous == '\0' || std::string_view{"=([]{};,:.!~&|?<>+-*%^"}.find(previous) !=
+                                        std::string_view::npos) {
+                end = "/";
+                raw = multiline = false;
+                ++i;
+                continue;
+            }
+        }
         // Python f-strings interpolate {…} expressions whose nested quotes and
         // replacement fields belong inside the braces. Mark the prefix so string
         // entry can track those braces instead of omitting the whole file.

@@ -25,8 +25,8 @@ embedded.html 8 2 0 complete
 embedded.md 3 7 1 complete
 fstring.py 14 1 0 complete
 interpolation.cs 0 0 0 syntax
-heredoc.rb 0 0 0 syntax
-percent.rb 0 0 0 syntax
+heredoc.rb 3 0 0 complete
+percent.rb 1 0 0 complete
 unicode.java 0 0 0 syntax
 multiline.html 0 0 0 syntax
 markup.jsx 1 0 0 complete
@@ -35,8 +35,8 @@ unicode_sets.js 0 0 0 syntax
 split.c 0 0 0 syntax
 substitution.sh 3 0 0 complete
 unquoted-substitution.sh 4 0 0 complete
-regexp.rb 0 0 0 syntax
-interpolation.rb 0 0 0 syntax
+regexp.rb 1 0 0 complete
+interpolation.rb 1 0 0 complete
 embedded-unicode.md 0 0 0 syntax
 jumps.js 10 3 0 complete
 opencl.cl 4 1 0 complete

@@ -194,7 +194,8 @@ ANSI-C quotes and quoted/escaped heredoc delimiters (including `<<-`, continued
 commands, joined unquoted body lines and multiple pending heredocs), YAML block
 scalars with explicit/inferred indentation, TOML multiline strings with four/five
 closing quotes, XML CDATA, SQL doubled quotes, `E` strings, dollar strings and nested
-comments, Ruby `=begin`/`=end` comments, and CMake/Lua bracket strings and comments.
+comments, Ruby `=begin`/`=end` comments, percent literals, heredocs, backticks
+and `#{}` string interpolation, and CMake/Lua bracket strings and comments.
 Lua `\z` whitespace escapes and C/C++ continued line comments are recognized.
 JavaScript/TypeScript track token context for regex versus division, control
 parentheses across lines, nested template interpolation expressions, and JSX/TSX
@@ -214,9 +215,6 @@ not evaluate preprocessors or macros. The following detected constructs omit the
 with “unsupported source syntax”:
 
 - C# interpolated strings.
-- Ruby heredocs/`<<`, percent literals, regex/division `/`, backticks and string
-  interpolation. The `<<` and `/` checks deliberately also exclude ordinary shifts
-  and division because their string/regex interpretations need more grammar.
 - Java Unicode escape candidates (`\u`), including escaped occurrences: Unicode
   preprocessing can introduce comment delimiters and logical newlines.
 - JavaScript escaped identifiers, Unicode-set (`v`) regexes, or a slash whose

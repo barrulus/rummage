@@ -34,6 +34,10 @@ scalars.yaml: plain quotes/pipes versus explicit/inferred block indentation.
 quotes.sql: E-string escapes, dollar tags and nested comments.
 whitespace.lua: whitespace spanning physical lines after a backslash-z escape.
 block.rb: column-zero =begin/=end comments.
+heredoc.rb: a Ruby heredoc whose body contains a '#' that is text, not a comment.
+interpolation.rb: a Ruby #{…} interpolation inside a double-quoted string.
+percent.rb: a Ruby %q{…} percent literal whose '#' is text.
+regexp.rb: a Ruby /…/ regex whose '#' is text, not a comment.
 opencl.cl: a C-family kernel with // and /* */ comments.
 shader.glsl: a GLSL fragment shader with preprocessor and comments.
 Makefile: assignments, a tab-indented recipe, $(VAR) references and comments.
