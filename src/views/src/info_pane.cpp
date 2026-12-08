@@ -255,7 +255,9 @@ void InfoPane::set_code_report(std::shared_ptr<const platform::CodeReport> repor
     summary->root = report->root;
     summary->total = report->total;
     summary->files = report->files;
-    summary->inaccurate = report->inaccurate;
+    summary->unsupported = report->unsupported;
+    summary->issues = report->issues;
+    summary->diagnostics = report->diagnostics;
     summary->error = report->error;
     code_report_ = std::move(summary);
     redraw_();
@@ -727,13 +729,17 @@ void InfoPane::draw(ui::Renderer& renderer, const ui::Rect& bounds, const theme:
             if (code_report_ && code_report_->root == path &&
                 code_report_->error == platform::CodeError::none) {
                 out.section(i18n::tr("Last source analysis"));
-                out.row(i18n::mark("Source files"), std::to_string(code_report_->files));
-                out.row("Lines", std::to_string(code_report_->total.lines()));
-                out.row("Code", std::to_string(code_report_->total.code));
-                out.row("Comments", std::to_string(code_report_->total.comments));
-                out.row("Blanks", std::to_string(code_report_->total.blanks));
-                if (code_report_->inaccurate)
-                    out.row("Status", std::string{i18n::tr("Some source files could not be read")});
+                const auto count = [this](std::uint64_t value) {
+                    auto text = std::to_string(value);
+                    return code_report_->complete() ? text : i18n::trf("At least {}", text);
+                };
+                out.row(i18n::mark("Source files"), count(code_report_->files));
+                out.row("Lines", count(code_report_->total.lines()));
+                out.row("Code", count(code_report_->total.code));
+                out.row("Comments", count(code_report_->total.comments));
+                out.row("Blanks", count(code_report_->total.blanks));
+                if (!code_report_->complete())
+                    out.row("Status", platform::code_status(*code_report_));
                 out.skip(8.0F);
             }
             code_button_ = {out.left(), out.y(), out.width(), 30};

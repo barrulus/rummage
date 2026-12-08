@@ -10,6 +10,13 @@
 #include "rummage/views/insights_view.hpp"
 
 namespace rummage::views {
+namespace {
+// Path identity, rather than size or row position, keeps folder colours stable while sorting.
+constexpr std::array branch_colors{0x387DCEU, 0xC45F91U, 0x249A8CU, 0xB58B2DU,
+                                   0x7963CFU, 0xC2693DU, 0x3196B7U, 0xA660B5U,
+                                   0x649347U, 0xD45A70U, 0x526BD1U, 0xA17B49U};
+}  // namespace
+
 InsightCategory insight_category(std::string_view name, bool directory,
                                  const fs::MimeDatabase& mime) {
     if (directory)
@@ -42,34 +49,65 @@ InsightCategory insight_category(std::string_view name, bool directory,
 ui::Color insight_color(InsightCategory category) {
     switch (category) {
         case InsightCategory::folders:
-            return ui::Color::rgb(0x7895AC);
+            return ui::Color::rgb(0x528FE0);
         case InsightCategory::documents:
-            return ui::Color::rgb(0x5299ED);
+            return ui::Color::rgb(0x4698F5);
         case InsightCategory::code:
-            return ui::Color::rgb(0x45BA8A);
+            return ui::Color::rgb(0x2DC798);
         case InsightCategory::images:
-            return ui::Color::rgb(0xBA7FE3);
+            return ui::Color::rgb(0xB880F5);
         case InsightCategory::audio:
-            return ui::Color::rgb(0xE5B24C);
+            return ui::Color::rgb(0xF2BD4F);
         case InsightCategory::video:
-            return ui::Color::rgb(0xEA7C8B);
+            return ui::Color::rgb(0xF27596);
         case InsightCategory::archives:
-            return ui::Color::rgb(0xE79550);
+            return ui::Color::rgb(0xF3984B);
         case InsightCategory::other:
-            return ui::Color::rgb(0x9099A8);
+            return ui::Color::rgb(0xA2ADBF);
     }
     return {};
+}
+
+void InsightsView::rebuild_folder_colors() {
+    folder_colors_.clear();
+    if (!data_ || (view_ != View::space && view_ != View::iris))
+        return;
+    std::vector<const Row*> folders;
+    for (const auto& row : rows_)
+        if (row.directory)
+            folders.push_back(&row);
+    std::ranges::sort(folders, [](const Row* a, const Row* b) { return a->label < b->label; });
+    std::array<std::size_t, branch_colors.size()> uses{};
+    for (const auto* row : folders) {
+        std::uint32_t hash = 2166136261U;
+        for (const char byte : data_->relative_path(row->node).generic_string()) {
+            hash ^= static_cast<unsigned char>(byte);
+            hash *= 16777619U;
+        }
+        // Resolve collisions in name order before filtering or metric sorting. Use every hue
+        // before repeating one, even when several sibling paths hash to the same colour.
+        auto slot = static_cast<std::size_t>(hash) % branch_colors.size();
+        const auto least_used = *std::ranges::min_element(uses);
+        while (uses[slot] != least_used)
+            slot = (slot + 1) % branch_colors.size();
+        ++uses[slot];
+        folder_colors_.emplace(row->node, ui::Color::rgb(branch_colors[slot]));
+    }
 }
 
 ui::Color InsightsView::row_color(const Row& row, const theme::Palette&,
                                   const fs::MimeDatabase& mime) const {
     if (view_ == View::age) {
-        const std::array colors{0x4DB6ACU, 0x78B96EU, 0xB6B34DU, 0xD69D55U, 0xCE7781U, 0x9A86CEU};
+        const std::array colors{0x27C8B7U, 0x77C653U, 0xE0C34AU, 0xF29C4BU, 0xED7185U, 0xAA85EDU};
         const auto age = static_cast<std::size_t>(std::stoul(row.extension));
         return ui::Color::rgb(colors[std::min(age, colors.size() - 1)]);
     }
     if (row.other)
         return insight_color(InsightCategory::other);
+    if (row.directory && (view_ == View::space || view_ == View::iris)) {
+        if (const auto found = folder_colors_.find(row.node); found != folder_colors_.end())
+            return found->second;
+    }
     const auto name =
         view_ == View::types || view_ == View::other_types ? "file" + row.extension : row.label;
     return insight_color(insight_category(name, row.directory, mime));
@@ -94,7 +132,12 @@ void InsightsView::draw_legend(ui::Renderer& renderer, ui::Rect bounds,
             x = bounds.x;
             y += 20;
         }
-        renderer.fill_rect({x, y + 4, 8, 8}, insight_color(category));
+        if (category == InsightCategory::folders && (view_ == View::space || view_ == View::iris)) {
+            for (std::size_t k = 0; k < 4; ++k)
+                renderer.fill_rect({x + static_cast<float>(k) * 2, y + 4, 2, 8},
+                                   ui::Color::rgb(branch_colors[k]));
+        } else
+            renderer.fill_rect({x, y + 4, 8, 8}, insight_color(category));
         renderer.draw_text(label, x + 13, y, 11, palette.on_surface_variant,
                            std::max(1.0F, bounds.right() - x - 13));
         x += width;
@@ -104,7 +147,6 @@ void InsightsView::draw_legend(ui::Renderer& renderer, ui::Rect bounds,
 
 void InsightsView::draw_map(ui::Renderer& renderer, ui::Rect bounds, const theme::Palette& palette,
                             ui::IconSet& icons, const fs::MimeDatabase& mime) {
-    const auto muted = theme::readable_foreground(palette.on_surface_variant, palette.surface);
     const ui::Rect map{bounds.x, bounds.y, bounds.width, std::max(0.0F, bounds.height - 90)};
     if (map_layout_.dirty || map_layout_.bounds.width != map.width ||
         map_layout_.bounds.height != map.height) {
@@ -169,11 +211,17 @@ void InsightsView::draw_map(ui::Renderer& renderer, ui::Rect bounds, const theme
                          (!grouped_tile && (hover_ == std::format("row:{}", i) ||
                                             focus_ == std::format("row:{}", i) || selected(i)));
         const auto accent = row_color(row, palette, mime);
+        const float strength = hot ? 1.0F : 0.86F;
+        const ui::Color fill{accent.r * strength + palette.surface.r * (1 - strength),
+                             accent.g * strength + palette.surface.g * (1 - strength),
+                             accent.b * strength + palette.surface.b * (1 - strength), 1};
+        const auto ink = theme::readable_foreground(palette.on_surface, fill);
+        const auto detail_ink = theme::readable_foreground(palette.on_surface_variant, fill);
         renderer.draw_box(
-            rect, {.fill = accent.with_alpha(hot ? 0.34F : 0.20F),
+            rect, {.fill = fill,
                    .radius = ui::Corners::all(std::min({6.0F, rect.width / 6, rect.height / 6})),
                    .border_width = hot ? 2.0F : 0,
-                   .border = accent});
+                   .border = ink});
         auto amount = bytes_ ? format_size(row.bytes) : i18n::trn("{} file", "{} files", row.files);
         if (row.partial)
             amount = i18n::trf("≥ {}", amount);
@@ -187,22 +235,22 @@ void InsightsView::draw_map(ui::Renderer& renderer, ui::Rect bounds, const theme
             const float ix = rect.x + (rect.width - size) / 2;
             const float iy = rect.y + (rect.height - size - (labelled ? 38 : 0)) / 2;
             if (grouped_tile)
-                icons.draw(renderer, "chevron-down", ix, iy, size, accent);
+                icons.draw(renderer, "chevron-down", ix, iy, size, ink);
             else {
                 const auto type =
                     row.directory ? fs::MimeDatabase::kDirectory : mime.by_name(row.label).mime;
                 icons.draw_file(renderer, mime.name(type), fs::icon_name(mime, type), ix, iy, size,
-                                accent);
+                                ink);
             }
             if (labelled) {
                 renderer.draw_text(label, rect.x + (rect.width - label_width) / 2, iy + size + 6,
-                                   13, palette.on_surface, label_width);
+                                   13, ink, label_width);
                 if (!grouped_tile) {
                     const float aw = renderer.fonts().layout(amount, 12, renderer.scale()).width /
                                      renderer.scale();
                     if (aw + 16 <= rect.width)
                         renderer.draw_text(amount, rect.x + (rect.width - aw) / 2, iy + size + 25,
-                                           12, muted, aw);
+                                           12, detail_ink, aw);
                 }
             }
         }

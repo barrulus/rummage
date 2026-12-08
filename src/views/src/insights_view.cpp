@@ -45,6 +45,22 @@ ui::Color mix(ui::Color a, ui::Color b, float t) {
     return {a.r + (b.r - a.r) * t, a.g + (b.g - a.g) * t, a.b + (b.b - a.b) * t, 1};
 }
 
+std::string issue_key(platform::CodeIssue reason) {
+    return std::string{"\x1eissue:"} + std::to_string(static_cast<int>(reason));
+}
+
+bool is_issue_key(std::string_view key) { return key.starts_with("\x1eissue:"); }
+
+std::string title_case(std::string_view text) {
+    if (text.empty())
+        return {};
+    auto result = std::string{text};
+    const auto first = static_cast<unsigned char>(result.front());
+    if (first >= 'a' && first <= 'z')
+        result.front() = static_cast<char>(first - 'a' + 'A');
+    return result;
+}
+
 }  // namespace
 
 std::vector<ui::Rect> insight_treemap(const std::vector<double>& weights, ui::Rect bounds) {
@@ -614,6 +630,25 @@ void InsightsView::rebuild() {
                                          .code = file.counts,
                                          .path = file.relative});
             }
+            if (view_ == View::languages) {
+                for (const auto& group : code_->issue_groups) {
+                    if (group.files.empty())
+                        continue;
+                    rows_.push_back({.label = title_case(platform::code_issue_label(group.reason)),
+                                     .extension = issue_key(group.reason),
+                                     .files = group.files.size(),
+                                     .code = {},
+                                     .depth = 0});
+                }
+            } else if (view_ == View::code_matches && is_issue_key(extension_)) {
+                for (const auto& group : code_->issue_groups)
+                    if (issue_key(group.reason) == extension_) {
+                        for (const auto& file : group.files)
+                            rows_.push_back(
+                                {.label = file.string(), .files = 1, .code = {}, .path = file});
+                        break;
+                    }
+            }
             std::ranges::sort(rows_, [this](const Row& a, const Row& b) {
                 return view_ == View::languages           ? a.extension < b.extension
                        : a.code.lines() != b.code.lines() ? a.code.lines() > b.code.lines()
@@ -710,6 +745,7 @@ void InsightsView::rebuild() {
             rows_.push_back(std::move(other));
         }
     }
+    rebuild_folder_colors();
     finish_rows();
     // Creating a Folder can redraw synchronously. Publish the new rows first so that
     // repaint cannot consume chart invalidation while the previous rows are still present.
@@ -869,29 +905,7 @@ std::string InsightsView::status() const {
             return std::string{i18n::tr("Analyzing source…")};
         if (!code_)
             return {};
-        using platform::CodeError;
-        switch (code_->error) {
-            case CodeError::missing_tool:
-                return std::string{i18n::tr("Install Tokei to analyze source code")};
-            case CodeError::invalid_root:
-                return std::string{i18n::tr("Folder is unavailable")};
-            case CodeError::remote:
-                return std::string{i18n::tr("Network folders are not scanned")};
-            case CodeError::stopped:
-                return std::string{i18n::tr("Source analysis stopped")};
-            case CodeError::timed_out:
-                return std::string{i18n::tr("Source analysis timed out · Try a smaller folder")};
-            case CodeError::output_limit:
-                return std::string{i18n::tr("Source report is too large · Try a smaller folder")};
-            case CodeError::failed:
-            case CodeError::invalid_output:
-                return std::string{
-                    i18n::tr("Source analysis failed · Check your Tokei installation")};
-            case CodeError::none:
-                return std::string{code_->inaccurate
-                                       ? i18n::tr("Some source files could not be read")
-                                       : i18n::tr("Scan complete · Refresh to check for changes")};
-        }
+        return platform::code_status(*code_);
     }
     if (loading_)
         return stop_.cancelled()
@@ -1133,12 +1147,16 @@ void InsightsView::draw(ui::Renderer& renderer, const ui::Rect& bounds,
                                   ? age_label(static_cast<std::size_t>(std::stoul(extension_)))
                                   : extension_label(extension_),
                               i18n::trf("Matches: {}", rows_.size()));
-    if (source_view())
+    if (source_view()) {
         summary = source_.running() ? std::string{i18n::tr("Analyzing source…")}
                   : code_ && code_->error == platform::CodeError::none
                       ? std::format("{} · {}", i18n::trn("{} file", "{} files", code_->files),
                                     i18n::trn("{} line", "{} lines", code_->total.lines()))
                       : status();
+        if (!source_.running() && code_ && code_->error == platform::CodeError::none &&
+            !code_->complete())
+            summary = i18n::trf("At least {}", summary);
+    }
     renderer.draw_text(summary, left, y, 12, muted, width);
     y += 30;
     if ((view_ == View::space || view_ == View::iris) && partial && !loading_) {
@@ -1255,8 +1273,8 @@ void InsightsView::draw(ui::Renderer& renderer, const ui::Rect& bounds,
     if (source_view()) {
         // Shared scale and legend: parent rows contain only their own language;
         // indented embedded-language rows contribute separately to the total.
-        const std::array accents{ui::Color::rgb(0x7AA2F7), ui::Color::rgb(0x9ECE6A),
-                                 ui::Color::rgb(0xE0AF68)};
+        const std::array accents{ui::Color::rgb(0x579DFA), ui::Color::rgb(0x7BCC59),
+                                 ui::Color::rgb(0xF2B84B)};
         const std::array labels{i18n::tr("Code"), i18n::tr("Comments"), i18n::tr("Blanks")};
         const auto stack = [&](ui::Rect rect, const platform::CodeCounts& counts,
                                std::uint64_t total, float opacity = 1.0F) {
@@ -1299,7 +1317,9 @@ void InsightsView::draw(ui::Renderer& renderer, const ui::Rect& bounds,
                                 list_.width - 20, 40};
             const auto id = std::format("row:{}", i);
             const auto accent = row_color(row, palette, mime);
-            stack(rect, row.code, code_ ? code_->total.lines() : 0, 0.12F);
+            stack(rect, row.code, code_ ? code_->total.lines() : 0, 0.30F);
+            stack({rect.x, rect.bottom() - 4, rect.width, 4}, row.code,
+                  code_ ? code_->total.lines() : 0);
             renderer.draw_box(rect, {.fill = palette.primary.with_alpha(selected(i)    ? 0.18F
                                                                         : hover_ == id ? 0.08F
                                                                                        : 0.0F),
@@ -1334,7 +1354,7 @@ void InsightsView::draw(ui::Renderer& renderer, const ui::Rect& bounds,
         }
         if (rows_.empty())
             renderer.draw_text(source_.running() ? i18n::tr("Analyzing source…")
-                               : code_ && code_->error == platform::CodeError::none
+                               : code_ && code_->complete()
                                    ? i18n::tr("No source files in this scope")
                                    : status(),
                                list_.x + 6, list_.y + 36, 13, muted, list_.width - 12);
@@ -1365,7 +1385,9 @@ void InsightsView::draw(ui::Renderer& renderer, const ui::Rect& bounds,
                       : 0;
             renderer.fill_rect(
                 {rect.x, rect.y, rect.width * std::clamp(share, 0.0F, 1.0F), rect.height},
-                accent.with_alpha(0.12F));
+                accent.with_alpha(0.30F));
+            renderer.fill_rect(
+                {rect.x, rect.bottom() - 4, rect.width * std::clamp(share, 0.0F, 1.0F), 4}, accent);
             renderer.draw_box(
                 rect, {.fill = palette.primary.with_alpha(
                            selected(i) ? 0.18F
@@ -1421,7 +1443,7 @@ void InsightsView::draw(ui::Renderer& renderer, const ui::Rect& bounds,
     renderer.draw_text(status(), left, frame.footer.y + 8, 11, muted, width);
     renderer.draw_text(
         source_view()
-            ? i18n::tr("Tokei · Respects ignore files · Embedded languages shown separately")
+            ? i18n::tr("Respects ignore files · Embedded languages shown separately")
             : i18n::tr("File sizes per name, including hard links · Links are not followed"),
         left, frame.footer.y + 26, 11, muted, width);
     x = left;

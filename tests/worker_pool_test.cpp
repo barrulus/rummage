@@ -1,5 +1,6 @@
 #include "rummage/core/worker_pool.hpp"
 
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <future>
@@ -7,6 +8,7 @@
 #include <numeric>
 #include <optional>
 #include <set>
+#include <stdexcept>
 #include <thread>
 #include <utility>
 #include <vector>
@@ -437,4 +439,97 @@ TEST_CASE("destroying the application pool suppresses pending lane deliveries") 
     loop.post([&] { loop.quit(0); });
     CHECK(loop.run() == 0);
     CHECK_FALSE(delivered);
+}
+
+TEST_CASE("parallel batches are bounded and finish every started call before returning") {
+    EventLoop loop;
+    WorkerPool pool{loop, 4};
+    std::array<std::atomic<unsigned>, 100> calls{};
+    std::atomic<unsigned> active{0}, peak{0};
+    pool.parallel_for(Priority::nearby, calls.size(), 3, {}, [&](std::size_t i) {
+        const auto current = ++active;
+        auto highest = peak.load();
+        while (highest < current && !peak.compare_exchange_weak(highest, current)) {
+        }
+        std::this_thread::sleep_for(1ms);
+        ++calls[i];
+        --active;
+    });
+    CHECK(active.load() == 0);
+    CHECK(peak.load() <= 3);
+    CHECK(peak.load() > 1);
+    for (const auto& count : calls)
+        CHECK(count.load() == 1);
+    CancelToken token;
+    std::atomic<unsigned> ran{0};
+    pool.parallel_for(Priority::nearby, 1000, 4, token, [&](std::size_t) {
+        ++ran;
+        token.cancel();
+    });
+    CHECK(ran.load() >= 1);
+    CHECK(ran.load() <= 4);
+    // An exception on any participant must not leave helpers accessing caller data.
+    CHECK_THROWS_AS(pool.parallel_for(Priority::nearby, 100, 4, {},
+                                      [&](std::size_t i) {
+                                          if (i == 0)
+                                              throw std::runtime_error{"fixture"};
+                                          ++active;
+                                          std::this_thread::sleep_for(1ms);
+                                          --active;
+                                      }),
+                    std::runtime_error);
+    CHECK(active.load() == 0);
+}
+
+TEST_CASE("parallel batches make progress when every pool worker coordinates a batch") {
+    EventLoop loop;
+    add_watchdog(loop);
+    WorkerPool pool{loop, 2};
+    std::atomic<unsigned> ready{0}, calls{0};
+    unsigned done = 0;
+    for (int scan = 0; scan < 2; ++scan)
+        pool.submit(
+            Priority::nearby,
+            [&](const CancelToken& token) {
+                ++ready;
+                while (ready.load() < 2)
+                    std::this_thread::yield();
+                pool.parallel_for(Priority::nearby, 100, 2, token, [&](std::size_t) { ++calls; });
+                return true;
+            },
+            [&](bool) {
+                if (++done == 2)
+                    loop.quit(0);
+            });
+    REQUIRE(loop.run() == 0);
+    CHECK(calls.load() == 200);
+}
+
+TEST_CASE("worker helpers join before caller exceptions escape and propagate helper failures") {
+    EventLoop loop;
+    WorkerPool pool{loop, 2};
+    std::atomic<bool> started{false}, finished{false};
+    CHECK_THROWS_AS(pool.with_helpers(
+                        Priority::nearby, 2,
+                        [&](const CancelToken& stop) {
+                            started = true;
+                            while (!stop.cancelled())
+                                std::this_thread::yield();
+                            finished = true;
+                        },
+                        [&](const CancelToken&) {
+                            while (!started.load())
+                                std::this_thread::yield();
+                            throw std::runtime_error{"caller"};
+                        }),
+                    std::runtime_error);
+    CHECK(finished.load());
+    CHECK_THROWS_AS(
+        pool.with_helpers(
+            Priority::nearby, 2, [](const CancelToken&) { throw std::runtime_error{"helper"}; },
+            [](const CancelToken& stop) {
+                while (!stop.cancelled())
+                    std::this_thread::yield();
+            }),
+        std::runtime_error);
 }

@@ -803,8 +803,7 @@ TEST_CASE("insights: largest files and age graphs drill down and preserve scope"
     CHECK_FALSE(dialog.is_open());
 }
 
-#ifdef RUMMAGE_TEST_TOKEI
-TEST_CASE("insights: real Tokei language graph, embedded files, options and resume") {
+TEST_CASE("insights: native language graph, embedded files, options and resume") {
     rummage::ui::Offscreen offscreen{1100, 820};
     const TempDir dir;
     fs::create_directory(dir.path / "src");
@@ -835,12 +834,12 @@ TEST_CASE("insights: real Tokei language graph, embedded files, options and resu
     rummage::ui::IconSet icons{fonts};
     const auto mime = rummage::fs::MimeDatabase::load();
     const auto draw = [&](const std::string& name, int width = 1100, int height = 820) {
-        renderer.begin_frame(width, height, 1, {});
+        const auto palette = name.starts_with("light-")
+                                 ? rummage::theme::desktop_palette({.dark = false, .accent = {}})
+                                 : rummage::theme::Palette{};
+        renderer.begin_frame(width, height, 1, palette.surface);
         dialog.draw(renderer, {0, 0, static_cast<float>(width), static_cast<float>(height)},
-                    name.starts_with("light-")
-                        ? rummage::theme::desktop_palette({.dark = false, .accent = {}})
-                        : rummage::theme::Palette{},
-                    icons, *mime);
+                    palette, icons, *mime);
         renderer.end_frame();
         capture(name, width, height);
     };
@@ -888,6 +887,28 @@ TEST_CASE("insights: real Tokei language graph, embedded files, options and resu
     dialog.set_hidden(true);
     REQUIRE(until(loop, [&] { return !dialog.loading(); }));
     CHECK(dialog.code_report()->files == 2);
+    dir.write("broken.py", std::string{"a\0b\n", 4});
+    dialog.refresh();
+    REQUIRE(until(loop, [&] { return !dialog.loading(); }));
+    REQUIRE(dialog.code_report() != nullptr);
+    CHECK_FALSE(dialog.code_report()->complete());
+    CHECK(dialog.code_report()->issues == 1);
+    CHECK(dialog.code_report()->files == 2);
+    CHECK_FALSE(dialog.rows().empty());
+    draw("languages-partial");
+    fs::remove(dir.path / "broken.py");
+    dir.write("interpolation.cs", "var value = $\"hello {name}\";\n");
+    dialog.refresh();
+    REQUIRE(until(loop, [&] { return !dialog.loading(); }));
+    CHECK_FALSE(dialog.code_report()->complete());
+    CHECK(dialog.code_report()->files == 2);
+    CHECK(rummage::platform::code_status(*dialog.code_report()).find("unsupported source syntax") !=
+          std::string::npos);
+    draw("languages-unsupported-syntax");
+    fs::remove(dir.path / "interpolation.cs");
+    dialog.refresh();
+    REQUIRE(until(loop, [&] { return !dialog.loading(); }));
+    CHECK(dialog.code_report()->complete());
     dialog.set_view(InsightsView::View::space);
     REQUIRE(until(loop, [&] { return !dialog.loading(); }));
     CHECK(dialog.snapshot() != nullptr);
@@ -899,7 +920,6 @@ TEST_CASE("insights: real Tokei language graph, embedded files, options and resu
     CHECK(revealed == dir.path / "README.md");
     CHECK_FALSE(dialog.is_open());
 }
-#endif
 
 TEST_CASE(
     "insights: native results select, open, preview, copy and rename without leaving their pane") {
@@ -1053,7 +1073,6 @@ TEST_CASE(
     CHECK(browser.insights_view().is_open());
     REQUIRE(until(loop, [&] { return !browser.loading(); }));
     CHECK(browser.picker_folder()->path() == dir.path / "two");
-#ifdef RUMMAGE_TEST_TOKEI
     view.navigate(dir.path);
     browser.show_insights(dir.path, InsightsView::View::languages);
     REQUIRE(until(loop, [&] { return !view.loading(); }));
@@ -1073,7 +1092,6 @@ TEST_CASE(
     opened.clear();
     browser.key({.keysym = XKB_KEY_Return, .text = {}}, Browser::Clock::now());
     CHECK(opened.empty());
-#endif
 }
 
 TEST_CASE(
@@ -1611,4 +1629,63 @@ TEST_CASE("insights: file category colours have stable semantic meaning") {
     CHECK(insight_category("a.tar.gz", false, *mime) == InsightCategory::archives);
     CHECK(insight_category("a.PNG", false, *mime) == InsightCategory::images);
     CHECK(insight_category("a.py", true, *mime) == InsightCategory::folders);
+}
+
+TEST_CASE("insights: folder colours distinguish branches and survive sorting and view changes") {
+    constexpr int width = 760, height = 920;
+    rummage::ui::Offscreen offscreen{width, height};
+    const TempDir dir;
+    const std::array names{"Projects", "Pictures", "Music", "Videos", "Documents", "Archives"};
+    for (std::size_t i = 0; i < names.size(); ++i) {
+        fs::create_directories(dir.path / names[i] / "nested/deeper");
+        dir.write(std::string{names[i]} + "/nested/deeper/data.bin",
+                  std::string((i + 1) * 1000, 'x'));
+        dir.write(std::string{names[i]} + "/notes.txt", std::string((i + 1) * 500, 'x'));
+    }
+    rummage::core::EventLoop loop;
+    rummage::core::WorkerPool pool{loop, 1};
+    InsightsView view{loop, pool, [] {}};
+    view.open(dir.path, false, {}, InsightsView::View::space);
+    REQUIRE(until(loop, [&] { return !view.loading(); }));
+    view.set_iris_motion(0);
+    rummage::ui::FontSystem fonts;
+    rummage::ui::Renderer renderer{fonts};
+    rummage::ui::IconSet icons{fonts};
+    const auto mime = rummage::fs::MimeDatabase::load();
+    auto palette = rummage::theme::desktop_palette({.dark = true, .accent = {}});
+    palette.surface = rummage::ui::Color::rgb(0x1E1F21);
+    const auto draw = [&](const std::string& name) {
+        renderer.begin_frame(width, height, 1, palette.surface);
+        view.draw(renderer, {0, 0, width, height}, palette, icons, *mime);
+        renderer.end_frame();
+        capture(name, width, height);
+    };
+    const auto colours = [&] {
+        std::array<std::array<unsigned char, 4>, names.size()> result{};
+        for (std::size_t i = 0; i < names.size(); ++i) {
+            const auto tile = view.control_bounds(std::format("tile:{}", row(view, names[i])));
+            REQUIRE_FALSE(tile.empty());
+            glReadPixels(static_cast<int>(tile.x + 8), height - 1 - static_cast<int>(tile.y + 8), 1,
+                         1, GL_RGBA, GL_UNSIGNED_BYTE, result[i].data());
+        }
+        return result;
+    };
+    draw("branches-map-dark");
+    const auto original = colours();
+    auto unique = original;
+    std::ranges::sort(unique);
+    CHECK(std::unique(unique.begin(), unique.end()) == unique.end());
+    view.set_sort(InsightsView::SortKey::name, false);
+    draw("branches-map-sorted");
+    CHECK(colours() == original);
+    view.set_view(InsightsView::View::iris);
+    draw("branches-iris-dark");
+    view.set_view(InsightsView::View::space);
+    draw("branches-map-returned");
+    CHECK(colours() == original);
+    palette = rummage::theme::desktop_palette({.dark = false, .accent = {}});
+    draw("branches-map-light");
+    view.set_view(InsightsView::View::iris);
+    draw("branches-iris-light");
+    CHECK(glGetError() == GL_NO_ERROR);
 }

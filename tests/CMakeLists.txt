@@ -1,5 +1,3 @@
-add_executable(rummage-code-fixture code_stats_fixture.cpp)
-target_link_libraries(rummage-code-fixture PRIVATE rummage::warnings)
 add_executable(rummage-program-fixture program_fixture.cpp)
 target_link_libraries(rummage-program-fixture PRIVATE rummage::warnings)
 add_executable(rummage-program-failure-fixture program_fixture.cpp)
@@ -175,7 +173,7 @@ add_executable(rummage-sandbox-probe sandbox_probe.cpp
                                      ${PROJECT_SOURCE_DIR}/src/isolate/src/sandbox.cpp)
 target_include_directories(rummage-sandbox-probe PRIVATE ${PROJECT_SOURCE_DIR}/src/isolate/src)
 target_link_libraries(rummage-sandbox-probe PRIVATE rummage::warnings)
-add_dependencies(rummage-tests rummage-code-fixture rummage rummage-program-fixture rummage-program-failure-fixture rummage-preview rummage-fake-preview rummage-sandbox-probe)
+add_dependencies(rummage-tests rummage rummage-program-fixture rummage-program-failure-fixture rummage-preview rummage-fake-preview rummage-sandbox-probe)
 # The MIME database the tests read: shared-mime-info as pkg-config finds it at build time, not
 # whatever $XDG_DATA_DIRS says when they run (NixOS keeps it outside /usr/share, Flatpak adds
 # its own). tests/main.cpp points $XDG_DATA_DIRS at it.
@@ -187,8 +185,7 @@ if(NOT RUMMAGE_MIME_PREFIX OR NOT EXISTS "${RUMMAGE_MIME_PREFIX}/share/mime/glob
 endif()
 # The shipped example config must parse clean and match the built-in defaults.
 target_compile_definitions(rummage-tests
-    PRIVATE RUMMAGE_CODE_FIXTURE="$<TARGET_FILE:rummage-code-fixture>"
-            RUMMAGE_EXECUTABLE="$<TARGET_FILE:rummage>"
+    PRIVATE RUMMAGE_EXECUTABLE="$<TARGET_FILE:rummage>"
             RUMMAGE_TEST_PROGRAM="$<TARGET_FILE:rummage-program-fixture>"
             RUMMAGE_EXAMPLE_CONFIG="${PROJECT_SOURCE_DIR}/docs/config.example.toml"
             RUMMAGE_TEST_DATA="${PROJECT_SOURCE_DIR}/tests/data"
@@ -299,10 +296,6 @@ if(RUMMAGE_PDF)
     set_tests_properties(pdf-tests PROPERTIES TIMEOUT 120 RUN_SERIAL TRUE)
 endif()
 
-if(TOKEI_EXECUTABLE)
-    target_compile_definitions(rummage-tests PRIVATE RUMMAGE_TEST_TOKEI="${TOKEI_EXECUTABLE}")
-endif()
-
 if(RUMMAGE_FONT)
     add_executable(rummage-font-tests font_test.cpp)
     target_link_libraries(rummage-font-tests PRIVATE doctest::doctest rummage::isolate
@@ -343,3 +336,13 @@ if(RUMMAGE_TERMINAL)
     add_test(NAME terminal-tests COMMAND rummage-terminal-tests)
     set_tests_properties(terminal-tests PROPERTIES TIMEOUT 30)
 endif()
+
+# Manual measurements use the exact same native scan as the UI.
+add_executable(rummage-source-benchmark EXCLUDE_FROM_ALL source_benchmark.cpp)
+target_link_libraries(rummage-source-benchmark PRIVATE rummage::platform rummage::warnings)
+
+# Also runnable without a renderer, helper executables or installed source-analysis tools.
+add_executable(rummage-source-tests source_test_main.cpp code_stats_test.cpp code_report_test.cpp worker_pool_test.cpp)
+target_link_libraries(rummage-source-tests PRIVATE rummage::platform doctest::doctest rummage::warnings)
+target_compile_definitions(rummage-source-tests PRIVATE RUMMAGE_TEST_DATA="${PROJECT_SOURCE_DIR}/tests/data")
+add_test(NAME source-analysis COMMAND rummage-source-tests)

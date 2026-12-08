@@ -1,0 +1,6 @@
+# comment
+value: |
+  # literal
+  text
+other: "# quoted"
+x: 1 # mixed

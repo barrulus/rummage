@@ -227,8 +227,21 @@ void InsightsView::draw_iris(ui::Renderer& renderer, ui::Rect bounds, const them
                                                focus_ == std::format("row:{}", segment.index) ||
                                                selected(segment.index));
         const bool hot = interactive && (hover_ == id || focus_ == id || row_hot);
-        const auto accent = row_color(segment.row, palette, mime);
-        const float opacity = hot ? 0.95F : 0.76F;
+        // Descendants keep their visible branch's hue, so rings read as a hierarchy.
+        auto accent = row_color(segment.row, palette, mime);
+        if (segment.level > 0 && segment.index < rows_.size() && rows_[segment.index].directory) {
+            accent = row_color(rows_[segment.index], palette, mime);
+            const float tint = static_cast<float>(segment.level) * 0.12F;
+            accent.r = std::lerp(accent.r, 1.0F, tint);
+            accent.g = std::lerp(accent.g, 1.0F, tint);
+            accent.b = std::lerp(accent.b, 1.0F, tint);
+        }
+        const float opacity = hot ? 1.0F : 0.94F;
+        const ui::Color fill{accent.r * opacity + palette.surface.r * (1 - opacity),
+                             accent.g * opacity + palette.surface.g * (1 - opacity),
+                             accent.b * opacity + palette.surface.b * (1 - opacity), 1};
+        const auto ink =
+            theme::readable_foreground(palette.on_surface, fill).with_alpha(segment.opacity);
         renderer.draw_sector(shape, accent.with_alpha(opacity * segment.opacity));
         if (hot) {
             auto rim = shape;
@@ -286,8 +299,7 @@ void InsightsView::draw_iris(ui::Renderer& renderer, ui::Rect bounds, const them
             const auto type = segment.row.directory ? fs::MimeDatabase::kDirectory
                                                     : mime.by_name(segment.row.label).mime;
             if (segment.more)
-                icons.draw(renderer, "chevron-down", px - 10, py - 10, 20,
-                           palette.on_surface.with_alpha(segment.opacity));
+                icons.draw(renderer, "chevron-down", px - 10, py - 10, 20, ink);
             else {
                 const float label_width = std::min(100.0F, (shape.outer - shape.inner) * 0.8F);
                 const float name_width =
@@ -295,15 +307,13 @@ void InsightsView::draw_iris(ui::Renderer& renderer, ui::Rect bounds, const them
                     renderer.scale();
                 const bool labelled = label_width >= name_width && shape.sweep * r >= 100;
                 icons.draw_file(renderer, mime.name(type), fs::icon_name(mime, type), px - 12,
-                                py - (labelled ? 22 : 12), 24,
-                                palette.on_surface.with_alpha(segment.opacity));
+                                py - (labelled ? 22 : 12), 24, ink);
                 if (labelled) {
                     const float width = std::min(
                         label_width,
                         renderer.fonts().layout(segment.row.label, 11, renderer.scale()).width /
                             renderer.scale());
-                    renderer.draw_text(segment.row.label, px - width / 2, py + 6, 11,
-                                       palette.on_surface.with_alpha(segment.opacity), width,
+                    renderer.draw_text(segment.row.label, px - width / 2, py + 6, 11, ink, width,
                                        ui::Ellipsis::middle);
                 }
             }

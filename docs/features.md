@@ -28,7 +28,7 @@ case-insensitive, not locale collation.
 [Insights](insights.md) groups files by extension and maps
 folders by file count or size. Iris shows three descendant levels as a sunburst,
 with category colours shared across charts and results. Largest-file and modification-age graphs reveal
-where space is used and how recently files changed. Optional Tokei source analysis
+where space is used and how recently files changed. Built-in source analysis
 shows language, code, comment and blank-line statistics, including embedded code.
 Explore these views in a dedicated tab with full-width graphs, a folder dropdown
 and scrollable file results. Select matching files, preview or open them and use

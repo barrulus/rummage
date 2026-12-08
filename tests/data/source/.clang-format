@@ -1,0 +1,4 @@
+# Exact physical lines are test data, including intentionally unusual syntax.
+BasedOnStyle: InheritParentConfig
+DisableFormat: true
+SortIncludes: Never

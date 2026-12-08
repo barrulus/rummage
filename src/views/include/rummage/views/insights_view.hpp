@@ -210,6 +210,8 @@ private:
     [[nodiscard]] bool chart_hover(std::size_t index) const;
     void draw_map(ui::Renderer&, ui::Rect, const theme::Palette&, ui::IconSet&,
                   const fs::MimeDatabase&);
+    void rebuild_folder_colors();
+    std::map<std::size_t, ui::Color> folder_colors_;
     [[nodiscard]] ui::Color row_color(const Row&, const theme::Palette&,
                                       const fs::MimeDatabase&) const;
     void draw_legend(ui::Renderer&, ui::Rect, const theme::Palette&, const fs::MimeDatabase&) const;

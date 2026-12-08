@@ -30,10 +30,12 @@ the breadcrumb above the content; Insights has no separate location bar.
 Numeric columns are right-aligned with fixed-width digits. Proportional row
 fills make quantities comparable without relying on tiny underlines.
 
-Map, Iris and file-type results use a consistent category palette and legend for
-folders, documents, code, images, audio, video, archives and other files. Age uses
-an ordered colour scale. Hover links chart segments and their rows in both
-directions. Tiny map entries share a More tile; labels that cannot fit are hidden,
+Map and Iris give folders distinct, stable colours, matched by their table bars.
+Outer Iris rings retain their branch’s hue with lighter shades at each depth.
+The multicolour Folders key denotes these branch colours; individual files and
+file-type results use the category palette for documents, code, images, audio,
+video, archives and other files. Age uses an ordered colour scale. Hover links
+chart segments and their rows in both directions. Tiny map entries share a More tile; labels that cannot fit are hidden,
 with the full name and amount shown in the chart's hover caption. The list remains
 scrollable, with a total item count rather than page navigation.
 
@@ -87,7 +89,7 @@ scrollable, with a total item count rather than page navigation.
   7–30 days, 30–365 days, over a year, and future dates. These are elapsed periods
   relative to the scan time, not calendar dates. Switch between count and size;
   select a group to list its files.
-- **Languages** reads source files with [Tokei](https://github.com/XAMPPRocky/tokei)
+- **Languages** analyzes source files within Rummage
   and shows files, lines, code, comments and blanks, with a stacked composition
   graph. Embedded languages (such as Python in Markdown) appear indented under
   their parent; their lines are counted separately, while the overall file total
@@ -109,16 +111,177 @@ selected folder; hidden files initially follow the browser setting.
 Source analysis starts only when you open **Languages** or **Source statistics…**
 from the information pane. The pane then shows the **Last source analysis** for
 that folder. Refresh the analysis after edits; the summary is a snapshot, not live
-indexing. Nix builds include Tokei. Other installations need `tokei` on `PATH`;
-without it, the other insights views still work.
+indexing. Analysis runs on the existing worker pool and requires no external executable.
+**Stop** keeps completed files and marks the result partial. Closing, navigating or
+refreshing cancels the old scan; obsolete results cannot replace the current view.
 
-Tokei respects ignore files such as `.gitignore`, in addition to the subfolder and
-hidden-file switches. Its source totals can therefore differ from the metadata
-views. It uses its own traversal rules and can cross mounted subdirectories.
-Analysis stops after 30 seconds (with a short termination grace period), and
-reports over 16 MiB are rejected. Failed, stopped or oversized analyses display an
-error rather than incomplete counts. Tokei may also report unreadable source files;
-that condition is shown alongside the available counts.
+### Languages and detection
+
+| Language | Extensions and special filenames |
+| --- | --- |
+| C | `.c`, `.h` |
+| C++ | `.cpp`, `.cxx`, `.cc`, `.hpp`, `.hxx`, `.hh`, `.ipp`, `.tpp`, uppercase `.C`, `.H` |
+| Rust | `.rs` |
+| Python | `.py`, `.pyi`, `.pyw`, `SConstruct`, `SConscript` |
+| JavaScript | `.js`, `.mjs`, `.cjs`, `.jsx` |
+| TypeScript | `.ts`, `.mts`, `.cts`, `.tsx` |
+| Java / C# / Go | `.java` / `.cs` / `.go` |
+| Shell | `.sh`, `.bash`, `.zsh`, `.ksh`, `.bashrc`, `.bash_profile`, `.profile`, `.zshrc` |
+| Nix | `.nix` |
+| HTML / CSS | `.html`, `.htm` / `.css` |
+| Markdown | `.md`, `.markdown`, `.mdown` |
+| JSON | `.json`, `.ipynb` (notebook JSON, not its cells) |
+| YAML / TOML | `.yaml`, `.yml` / `.toml`, `Cargo.lock` |
+| XML | `.xml`, `.xsd`, `.xsl`, `.xslt`, `.svg`, `.ui`, `.glade` |
+| SQL | `.sql` |
+| CMake | `.cmake`, `CMakeLists.txt` |
+| Ruby / Lua | `.rb`, `.rake`, `.gemspec`, `Gemfile`, `Rakefile` / `.lua`, `.luau` |
+| OpenCL / GLSL / HLSL / Metal | `.cl`, `.opencl` / `.glsl`, `.vert`, `.frag`, `.comp`, `.geom`, `.tesc`, `.tese`, `.mesh`, `.task`, ray-tracing stages / `.hlsl`, `.fx`, `.fxh`, `.hlsli` / `.metal` |
+| Makefile | `Makefile`, `makefile`, `GNUmakefile`, `.mk`, `.make`, `.mak` |
+| Kotlin / Scala | `.kt`, `.kts` / `.scala` |
+| Swift / Dart / Zig | `.swift` / `.dart` / `.zig` |
+| Objective-C++ | `.mm` |
+| R / Elixir / PHP | `.r`, `.R` / `.ex`, `.exs` / `.php`, `.phtml` |
+| CUDA / Verilog / Solidity / Vala / Odin / Protobuf | `.cu`, `.cuh` / `.v`, `.vh`, `.sv`, `.svh` / `.sol` / `.vala`, `.vapi` / `.odin` / `.proto` |
+| Cython / Julia / Crystal / Nim | `.pyx`, `.pxd`, `.pxi` / `.jl` / `.cr` / `.nim`, `.nims` |
+| PowerShell / Tcl / Awk / Perl / CoffeeScript | `.ps1`, `.psm1`, `.psd1` / `.tcl` / `.awk` / `.pl`, `.pm`, `.t` / `.coffee` |
+| Haskell / Elm / PureScript / VHDL | `.hs`, `.lhs` / `.elm` / `.purs` / `.vhd`, `.vhdl` |
+| Lisp / Clojure / Scheme / Racket / Assembly | `.lisp`, `.lsp`, `.el` / `.clj`, `.cljs`, `.cljc`, `.edn` / `.scm`, `.ss` / `.rkt` / `.asm`, `.s` |
+| Erlang / Prolog / TeX | `.erl`, `.hrl` / `.pro` / `.tex`, `.sty`, `.cls`, `.bib` |
+| Fortran / Visual Basic | `.f`, `.f77`, `.f90`, `.f95`, `.for` / `.vb`, `.vbs`, `.bas` |
+| Groovy / HCL / Thrift | `.groovy`, `.gvy` / `.tf`, `.tfvars`, `.hcl` / `.thrift` |
+| OCaml / F# / Mathematica / Standard ML | `.ml`, `.mli` / `.fs`, `.fsi`, `.fsx` / `.wl`, `.wls` / `.sml`, `.sig`, `.fun` |
+| Batch | `.bat`, `.cmd` |
+| GDScript / Meson / Dockerfile / Justfile | `.gd` / `meson.build`, `meson_options.txt` / `Dockerfile`, `Containerfile` / `justfile`, `.just` |
+| Ada / QML / GraphQL | `.adb`, `.ads` / `.qml`, `.qmltypes` / `.graphql`, `.gql` |
+| Starlark / Raku / Nginx | `.bzl`, `.star`, `BUILD`, `WORKSPACE` / `.raku`, `.rakumod`, `.p6` / `.conf` |
+| Svelte / Vue | `.svelte` / `.vue` |
+| Jinja / Twig | `.j2`, `.jinja`, `.jinja2` / `.twig` |
+| M4 / Autoconf | `.m4`, `.ac`, `configure.ac`, `configure.in`, `aclocal.m4` |
+
+Extensions are case-insensitive except the explicit `.C`/`.H` distinction. A `.h`
+file is classified as C using the shared C/C++ comment syntax; this does not infer
+its compiler. `.ts` is treated as TypeScript only if it passes text validation.
+Ambiguous `.m` files and other unsupported formats are excluded and reported as
+unsupported files. Extensionless scripts can be recognized by Python, Node, Ruby,
+Lua or Bourne-family shebangs, including `/usr/bin/env -S`. Filename/extension
+recognition takes precedence over a shebang. Unrecognised names use a five-byte
+prefix probe before reading a shebang line. Non-executable binary assets with
+these extensions are reported as unsupported without opening their contents:
+`png jpg jpeg gif webp avif ico bmp tif tiff woff woff2 ttf otf eot mp3 mp4 m4a
+m4v ogg wav flac webm mov avi pdf zip gz xz bz2 zst 7z rar a so o obj exe dll
+class pyc wasm`. Executable files bypass that asset filter, so a script with an
+unusual asset extension can still be recognised by its shebang. Textual assets
+such as SVG remain eligible. Quick Look's syntax-colour coverage
+is a separate feature and is not a promise of source-statistics coverage.
+
+### Counting and embedded code
+
+Each physical line contributes exactly once: a line with code and a comment is
+**code**, a comment-only line is **comment**, and a whitespace-only line is
+**blank**, including inside multiline constructs. A final line without a newline
+counts; an empty file has zero lines and still counts as one physical file.
+Markdown prose and fence markers count as comments. Python docstrings are strings
+and count as code. Hard-linked filenames count separately; symlinks are not followed.
+
+The streaming lexer recognizes line/block comments, escaped quoted strings,
+C++ raw strings, Rust raw strings and nested comments, Python triple strings and
+f-strings (replacement fields with nested quotes, doubled braces, format specs
+with nested widths and nested f-strings),
+Java text blocks, C# verbatim/raw strings, Go backticks, JavaScript templates,
+Nix indented strings and nested interpolation expressions, shell escaped words,
+command substitution and arithmetic expansion (`$(` and `$((`, with nested
+substitutions, subshells and quoting) and backtick substitution (`` `…` ``),
+ANSI-C quotes and quoted/escaped heredoc delimiters (including `<<-`, continued
+commands, joined unquoted body lines and multiple pending heredocs), YAML block
+scalars with explicit/inferred indentation, TOML multiline strings with four/five
+closing quotes, XML CDATA, SQL doubled quotes, `E` strings, dollar strings and nested
+comments, Ruby `=begin`/`=end` comments, percent literals, heredocs, backticks
+and `#{}` string interpolation, and CMake/Lua bracket strings and comments.
+Lua `\z` whitespace escapes and C/C++ continued line comments are recognized.
+JavaScript/TypeScript track token context for regex versus division, control
+parentheses across lines, nested template interpolation expressions, and JSX/TSX
+elements (tags, attributes, {…} expressions and fragments).
+
+Markdown backtick/tilde fences (at most three leading spaces) recognize registry
+language names and common aliases. Repeated fences of the same language in one
+file are combined. Unknown and unlabeled fences stay with Markdown. HTML script
+and style bodies recognize JavaScript, TypeScript, JSON and CSS. Opening and
+closing boundary lines belong to HTML; only whole body lines belong to the child.
+Inline script/style content stays with HTML. Parent and child counts are disjoint;
+overall line totals sum both, and the physical file total counts the file once.
+
+This is a lexical counter, not a compiler or a full Markdown/HTML parser. It does
+not evaluate preprocessors or macros. The following detected constructs omit the
+**whole physical file**, including embedded groups, and mark the result **partial**
+with “unsupported source syntax”:
+
+- C# interpolated strings.
+- Java Unicode escape candidates (`\u`), including escaped occurrences: Unicode
+  preprocessing can introduce comment delimiters and logical newlines.
+- JavaScript escaped identifiers, Unicode-set (`v`) regexes, or a slash whose
+  regex/division context remains ambiguous. Unclosed ordinary JavaScript strings
+  without escaped newlines are also rejected.
+- Multiline HTML script/style opening tags and C/C++ comment delimiters split by
+  backslash-newline.
+
+HTML script closing tags use HTML text rules. Nested embedded languages are not
+recursively expanded; Markdown fences in blockquotes/lists are not recognized.
+SQL dialect-specific quoting (outside the forms above), non-Bourne shell grammars,
+shell parameter expansions, Ruby symbol/character literals, general C/C++
+preprocessing line splicing and Nix path interpolation are not fully modeled.
+Detection of unsupported syntax is conservative, not exhaustive. Other malformed
+source is counted lexically; a complete scan indicates that no scan failure or
+recognized unsupported construct was encountered, not proof of valid source or
+full compiler grammar coverage. The independently labelled fixtures in
+`tests/data/source-correctness` specify the audited cases for all 89 languages.
+
+### Repository scope and incomplete results
+
+`.gitignore` and `.ignore` apply independently of the hidden-file switch. Rules
+support nested files, last-match negation, leading-slash anchoring, directory-only
+patterns, `*`, `?`, bracket classes, `**` path components and escaped leading
+`#`/`!` or trailing spaces. `.ignore` takes precedence over `.gitignore`;
+within each kind, deeper rules override ancestor rules. An excluded directory is
+pruned: a child cannot be re-included until its parent is re-included. Ancestor
+rules are inherited up to the nearest `.git` repository marker; outside a
+repository only the selected folder and descendants supply rules. Global Git
+configuration, `.git/info/exclude` and `.gitmodules` are not consulted. Repository
+metadata directories `.git`, `.hg` and `.svn` are always excluded. Current-folder
+scope applies the same rules but does not visit subdirectories.
+
+Source scans stay on the root filesystem, reject remote/FUSE roots under the
+same policy as metadata scans, and never follow descendant symlinks or a linked
+scan root. Files are opened relative to directory descriptors and checked again
+after reading. Files that change, disappear, cannot be read, contain NUL
+bytes, have invalid UTF-8 or unsupported encodings, or contain a line over
+1 MiB are omitted in full and make the result **partial**, with reasons shown in
+Languages and the information-pane summary. UTF-8 (with optional BOM), ASCII,
+LF and CRLF are supported. Non-NUL ASCII controls (including literal ESC in
+strings) are accepted; their presence alone does not imply binary content. UTF-16
+and legacy encodings are not converted.
+
+There is no subprocess timeout, report-size ceiling or intermediate JSON report.
+Source analysis uses up to four existing pool workers, including the scan worker.
+It reduces that number on smaller pools to leave capacity for browsing. File work
+uses a sliding window of at most 256 jobs. Traversal overlaps parsing; results
+merge in submission order, independently of completion order and worker count.
+Reads use 64 KiB chunks and check cancellation between chunks and entries.
+Complete lines are parsed directly from those buffers; only lines crossing a
+chunk boundary need a separate line buffer.
+A filesystem call itself cannot be interrupted. The scan
+limits are one million examined entries, 128 directory levels and a conservative
+128 MiB accounting budget for retained names, ignore rules and file records;
+the lexer additionally holds at most one 1 MiB line per active parser. Ignore patterns are limited
+to 4 KiB. Lua/CMake bracket markers allow up to 255 equals signs, SQL dollar-string
+tags up to 255 characters, and shell heredoc delimiters up to 256 characters with
+at most 64 pending heredocs. JavaScript delimiter/template nesting and Nix string
+interpolation nesting are each limited to 256 frames. Exceeding these lexical
+limits omits the file and
+marks the result partial. Reaching a limit returns explicitly partial counts from completed files.
+The report retains a bounded sample of diagnostic paths and a total issue count.
+Results are sorted deterministically. These source totals can differ from metadata
+views because source detection and repository ignores apply only here.
 
 ## Totals and scan limits
 

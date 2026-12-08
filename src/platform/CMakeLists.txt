@@ -2,7 +2,8 @@ add_library(rummage_platform
     src/extensions.cpp
     src/accessibility.cpp
     src/code_stats.cpp
-    src/code_report.cpp
+    src/source_scan.cpp
+    src/source_lexer.cpp
     src/program.cpp
     src/action_handoff.cpp
     src/archives.cpp
@@ -33,10 +34,6 @@ target_include_directories(rummage_platform PUBLIC include)
 target_link_libraries(rummage_platform
     PUBLIC rummage::core rummage::fs
     PRIVATE rummage::thumbs rummage::warnings nlohmann_json::nlohmann_json PkgConfig::TOMLPLUSPLUS PkgConfig::SDBUSCPP ${CMAKE_DL_LIBS})
-
-if(TOKEI_EXECUTABLE)
-    target_compile_definitions(rummage_platform PRIVATE RUMMAGE_TOKEI_PROGRAM="${TOKEI_EXECUTABLE}")
-endif()
 
 option(RUMMAGE_TERMINAL "Build the optional native embedded terminal (libvterm)" ON)
 if(RUMMAGE_TERMINAL)
