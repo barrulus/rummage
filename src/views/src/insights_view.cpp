@@ -51,6 +51,16 @@ std::string issue_key(platform::CodeIssue reason) {
 
 bool is_issue_key(std::string_view key) { return key.starts_with("\x1eissue:"); }
 
+std::string title_case(std::string_view text) {
+    if (text.empty())
+        return {};
+    auto result = std::string{text};
+    const auto first = static_cast<unsigned char>(result.front());
+    if (first >= 'a' && first <= 'z')
+        result.front() = static_cast<char>(first - 'a' + 'A');
+    return result;
+}
+
 }  // namespace
 
 std::vector<ui::Rect> insight_treemap(const std::vector<double>& weights, ui::Rect bounds) {
@@ -624,7 +634,7 @@ void InsightsView::rebuild() {
                 for (const auto& group : code_->issue_groups) {
                     if (group.files.empty())
                         continue;
-                    rows_.push_back({.label = platform::code_issue_label(group.reason),
+                    rows_.push_back({.label = title_case(platform::code_issue_label(group.reason)),
                                      .extension = issue_key(group.reason),
                                      .files = group.files.size(),
                                      .code = {},
