@@ -42,6 +42,7 @@ void add(CodeCounts& a, CodeCounts b) {
 }
 
 constexpr std::size_t max_line = 1024 * 1024;
+constexpr std::size_t issue_file_cap = 10000;
 
 struct Rule {
     std::string base, pattern;
@@ -179,6 +180,17 @@ struct Scan {
         else if (std::ranges::none_of(report.diagnostics,
                                       [reason](const auto& d) { return d.reason == reason; }))
             report.diagnostics.push_back({reason, path});
+        // Full drill-down listing, grouped by reason and bounded per group.
+        if (path.empty())
+            return;
+        auto group = std::ranges::find_if(report.issue_groups,
+                                          [reason](const auto& g) { return g.reason == reason; });
+        if (group == report.issue_groups.end()) {
+            report.issue_groups.push_back({reason, {}});
+            group = report.issue_groups.end() - 1;
+        }
+        if (group->files.size() < issue_file_cap)
+            group->files.push_back(path);
     }
 
     bool budget(std::size_t bytes) {

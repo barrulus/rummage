@@ -40,6 +40,28 @@ void CodeAnalysis::start(const std::filesystem::path& root, bool recursive, bool
         });
 }
 
+std::string code_issue_label(CodeIssue reason) {
+    switch (reason) {
+        case CodeIssue::unreadable:
+            return std::string{i18n::tr("unreadable files or folders")};
+        case CodeIssue::changed:
+            return std::string{i18n::tr("files changed during analysis")};
+        case CodeIssue::binary:
+            return std::string{i18n::tr("binary source files")};
+        case CodeIssue::encoding:
+            return std::string{i18n::tr("unsupported encoding")};
+        case CodeIssue::long_line:
+            return std::string{i18n::tr("line exceeds 1 MiB")};
+        case CodeIssue::limit:
+            return std::string{i18n::tr("scan limit reached")};
+        case CodeIssue::syntax:
+            return std::string{i18n::tr("unsupported source syntax")};
+        case CodeIssue::stopped:
+            return std::string{i18n::tr("stopped")};
+    }
+    return {};
+}
+
 std::string code_status(const CodeReport& report) {
     if (report.error == CodeError::invalid_root)
         return std::string{i18n::tr("Folder is unavailable")};
@@ -59,32 +81,7 @@ std::string code_status(const CodeReport& report) {
                 continue;
             if (!reasons.empty())
                 reasons += ", ";
-            switch (reason) {
-                case CodeIssue::unreadable:
-                    reasons += i18n::tr("unreadable files or folders");
-                    break;
-                case CodeIssue::changed:
-                    reasons += i18n::tr("files changed during analysis");
-                    break;
-                case CodeIssue::binary:
-                    reasons += i18n::tr("binary source files");
-                    break;
-                case CodeIssue::encoding:
-                    reasons += i18n::tr("unsupported encoding");
-                    break;
-                case CodeIssue::long_line:
-                    reasons += i18n::tr("line exceeds 1 MiB");
-                    break;
-                case CodeIssue::limit:
-                    reasons += i18n::tr("scan limit reached");
-                    break;
-                case CodeIssue::syntax:
-                    reasons += i18n::tr("unsupported source syntax");
-                    break;
-                case CodeIssue::stopped:
-                    reasons += i18n::tr("stopped");
-                    break;
-            }
+            reasons += code_issue_label(reason);
         }
         return i18n::trf("Partial source analysis · {} issues · {}", report.issues, reasons);
     }

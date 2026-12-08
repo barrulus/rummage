@@ -41,13 +41,24 @@ struct CodeDiagnostic {
     bool operator==(const CodeDiagnostic&) const = default;
 };
 
+// Full drill-down listing of issue files, grouped by reason. `diagnostics` stays
+// a bounded sample used for the status text; this carries every offending path.
+struct CodeIssueGroup {
+    CodeIssue reason;
+    std::vector<std::filesystem::path> files;
+    bool operator==(const CodeIssueGroup&) const = default;
+};
+
+[[nodiscard]] std::string code_issue_label(CodeIssue reason);
+
 struct CodeReport {
     std::filesystem::path root;
     std::vector<CodeLanguage> languages;
     CodeCounts total;
     std::uint64_t files{0};  // Physical files, including empty recognized files, counted once.
     std::uint64_t unsupported{0}, issues{0};
-    std::vector<CodeDiagnostic> diagnostics;  // First 64 examples; issues counts all occurrences.
+    std::vector<CodeDiagnostic> diagnostics;   // First 64 examples; issues counts all occurrences.
+    std::vector<CodeIssueGroup> issue_groups;  // Offending files grouped by reason.
     CodeError error{CodeError::none};
 
     [[nodiscard]] bool complete() const { return error == CodeError::none && issues == 0; }

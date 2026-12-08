@@ -45,6 +45,12 @@ ui::Color mix(ui::Color a, ui::Color b, float t) {
     return {a.r + (b.r - a.r) * t, a.g + (b.g - a.g) * t, a.b + (b.b - a.b) * t, 1};
 }
 
+std::string issue_key(platform::CodeIssue reason) {
+    return std::string{"\x1eissue:"} + std::to_string(static_cast<int>(reason));
+}
+
+bool is_issue_key(std::string_view key) { return key.starts_with("\x1eissue:"); }
+
 }  // namespace
 
 std::vector<ui::Rect> insight_treemap(const std::vector<double>& weights, ui::Rect bounds) {
@@ -613,6 +619,25 @@ void InsightsView::rebuild() {
                                          .files = 1,
                                          .code = file.counts,
                                          .path = file.relative});
+            }
+            if (view_ == View::languages) {
+                for (const auto& group : code_->issue_groups) {
+                    if (group.files.empty())
+                        continue;
+                    rows_.push_back({.label = platform::code_issue_label(group.reason),
+                                     .extension = issue_key(group.reason),
+                                     .files = group.files.size(),
+                                     .code = {},
+                                     .depth = 0});
+                }
+            } else if (view_ == View::code_matches && is_issue_key(extension_)) {
+                for (const auto& group : code_->issue_groups)
+                    if (issue_key(group.reason) == extension_) {
+                        for (const auto& file : group.files)
+                            rows_.push_back(
+                                {.label = file.string(), .files = 1, .code = {}, .path = file});
+                        break;
+                    }
             }
             std::ranges::sort(rows_, [this](const Row& a, const Row& b) {
                 return view_ == View::languages           ? a.extension < b.extension
