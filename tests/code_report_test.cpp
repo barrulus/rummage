@@ -61,7 +61,7 @@ TEST_CASE("source stats: independently labelled lexical audit") {
         invariant(report);
         ++cases;
     }
-    CHECK(cases == 54);
+    CHECK(cases == 57);
 }
 
 TEST_CASE("source stats: python f-strings tolerate same-quote nesting (PEP 701)") {
