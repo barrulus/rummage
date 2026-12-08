@@ -707,7 +707,11 @@ CodeCounts Lexer::javascript_line(std::string_view text) {
                 ++i;
                 continue;
             }
-            js_goal = JsGoal::expression;
+            // '!' after a value is a TypeScript non-null assertion, not a
+            // prefix negation; the value is still a value, so a later slash
+            // remains division rather than starting a regex.
+            if (!(text[i] == '!' && js_goal == JsGoal::value))
+                js_goal = JsGoal::expression;
             js_statement = js_label = js_property = false;
             js_brace = JsKind::ambiguous;
         }

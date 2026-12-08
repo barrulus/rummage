@@ -130,6 +130,19 @@ TEST_CASE("source stats: jsx elements track nesting expressions and text") {
     invariant(report);
 }
 
+TEST_CASE("source stats: typescript non-null assertion keeps a slash as division") {
+    const TempDir dir;
+    dir.write("a.ts",
+              "const x = rate! / 100;\n"
+              "const y = a != b;\n"
+              "const z = !flag && a / 2;\n");
+    const auto report = scan_code(dir.path);
+    REQUIRE(report.complete());
+    CHECK(report.files == 1);
+    CHECK(report.total == CodeCounts{3, 0, 0});
+    invariant(report);
+}
+
 TEST_CASE("source stats: shader and makefile languages map to lexical families") {
     const TempDir dir;
     dir.write("shader.hlsl", "// HLSL\nfloat4 main() : SV_Target { return 0.0; }\n");
