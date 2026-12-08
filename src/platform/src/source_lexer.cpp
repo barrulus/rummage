@@ -416,9 +416,20 @@ CodeCounts Lexer::javascript_line(std::string_view text) {
             continue;
         }
         if (!jsx_stack.empty() && jsx_expr_depth == jsx_stack.back().base) {
-            code = true;
             auto& frame = jsx_stack.back();
             if (!frame.children) {
+                // JSX opening tag: comments between attributes are comments.
+                if (rest.starts_with("//")) {
+                    comment = true;
+                    break;
+                }
+                if (rest.starts_with("/*")) {
+                    block_depth = 1;
+                    comment = true;
+                    i += 2;
+                    continue;
+                }
+                code = true;
                 // JSX opening tag: attributes, expression values, then > or />.
                 if (text[i] == '"' || text[i] == '\'') {
                     end.assign(1, text[i]);
@@ -444,6 +455,7 @@ CodeCounts Lexer::javascript_line(std::string_view text) {
                 }
                 continue;
             }
+            code = true;
             // JSX children: text, nested elements, expressions and closing tags.
             if (rest.starts_with("</")) {
                 jsx_stack.pop_back();
@@ -1235,6 +1247,10 @@ CodeCounts Lexer::line(std::string_view text) {
                 i += j + 1;
                 continue;
             }
+        }
+        if (syntax == Syntax::shell && rest.starts_with("<<<")) {
+            i += 3;  // Here-string operator: not a heredoc delimiter.
+            continue;
         }
         if (syntax == Syntax::shell && rest.starts_with("<<") && !rest.starts_with("<<<")) {
             const auto before = text.substr(0, i);
