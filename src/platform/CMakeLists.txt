@@ -3,7 +3,6 @@ add_library(rummage_platform
     src/accessibility.cpp
     src/code_stats.cpp
     src/source_scan.cpp
-    src/source_lexer.cpp
     src/program.cpp
     src/action_handoff.cpp
     src/archives.cpp
@@ -32,7 +31,7 @@ add_library(rummage::platform ALIAS rummage_platform)
 target_include_directories(rummage_platform PUBLIC include)
 # thumbs: file_uri(), the file:// URIs %u and %U take, escaped as GLib does.
 target_link_libraries(rummage_platform
-    PUBLIC rummage::core rummage::fs
+    PUBLIC rummage::core rummage::fs rummage::source
     PRIVATE rummage::thumbs rummage::warnings nlohmann_json::nlohmann_json PkgConfig::TOMLPLUSPLUS PkgConfig::SDBUSCPP ${CMAKE_DL_LIBS})
 
 option(RUMMAGE_TERMINAL "Build the optional native embedded terminal (libvterm)" ON)

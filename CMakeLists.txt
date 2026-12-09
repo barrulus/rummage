@@ -140,6 +140,7 @@ add_subdirectory(src/theme)     # Semantic palette, hot reload
 add_subdirectory(src/archive)   # archive data shared with the isolated reader
 add_subdirectory(src/fs)        # directory loading and sorting
 add_subdirectory(src/engines)   # engines' manifests: who shows which type (3a)
+add_subdirectory(src/source)    # shared language detection and lexical boundaries
 add_subdirectory(src/text)      # text files: the Text type, the loader (3b)
 add_subdirectory(src/picture)   # pictures: Image, turning, scaling, the cache's PNG, the loader
 add_subdirectory(src/svg)       # shared librsvg rendering for icons and previews

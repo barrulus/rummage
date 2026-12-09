@@ -118,6 +118,7 @@ add_executable(rummage-tests
     shortcuts_test.cpp
     sort_test.cpp
     syntax_test.cpp
+    source_lexer_test.cpp
     syntax_colors_test.cpp
     state_test.cpp
     thumbs_test.cpp
@@ -346,3 +347,9 @@ add_executable(rummage-source-tests source_test_main.cpp code_stats_test.cpp cod
 target_link_libraries(rummage-source-tests PRIVATE rummage::platform doctest::doctest rummage::warnings)
 target_compile_definitions(rummage-source-tests PRIVATE RUMMAGE_TEST_DATA="${PROJECT_SOURCE_DIR}/tests/data")
 add_test(NAME source-analysis COMMAND rummage-source-tests)
+
+# Pure language/preview regression tests: no window or helper process required.
+add_executable(rummage-syntax-tests source_test_main.cpp syntax_test.cpp markdown_test.cpp source_lexer_test.cpp)
+target_link_libraries(rummage-syntax-tests PRIVATE rummage::formats::text rummage::source doctest::doctest rummage::warnings)
+target_compile_definitions(rummage-syntax-tests PRIVATE RUMMAGE_TEST_DATA="${PROJECT_SOURCE_DIR}/tests/data")
+add_test(NAME syntax-highlighting COMMAND rummage-syntax-tests)

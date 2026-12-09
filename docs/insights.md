@@ -172,8 +172,11 @@ these extensions are reported as unsupported without opening their contents:
 m4v ogg wav flac webm mov avi pdf zip gz xz bz2 zst 7z rar a so o obj exe dll
 class pyc wasm`. Executable files bypass that asset filter, so a script with an
 unusual asset extension can still be recognised by its shebang. Textual assets
-such as SVG remain eligible. Quick Look's syntax-colour coverage
-is a separate feature and is not a promise of source-statistics coverage.
+such as SVG remain eligible. Quick Look shares language recognition and the
+JavaScript/TypeScript, Python, shell and Nix lexical rules with source analysis.
+The [preview language list](previews.md#text-quick-look) remains smaller than the
+source-analysis registry; recognising a language here does not imply full syntax
+highlighting in Quick Look.
 
 ### Counting and embedded code
 

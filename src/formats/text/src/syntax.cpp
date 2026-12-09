@@ -15,6 +15,7 @@
 
 #include "languages.hpp"
 #include "rummage/formats/text/markdown.hpp"
+#include "rummage/source/lexer.hpp"
 #include "rummage/text/text.hpp"
 
 namespace rummage::formats::text {
@@ -27,6 +28,8 @@ using rummage::text::Style;
 struct State {
     enum class In : std::uint8_t { code, comment, string, heredoc, block, embedded };
     In in{In::code};
+    std::unique_ptr<source::Lexer> lexical;
+    std::vector<source::Span> regions;
     std::string close;      // what ends it: "*/", ")delim\"", "\"\"\"", "]==]", a heredoc's word
     bool escapes{false};    // a string: a backslash escapes the next character
     int depth{0};           // nested comments: how many are open
@@ -168,6 +171,10 @@ public:
 
     // NOLINTNEXTLINE(misc-no-recursion): one level: a fence never holds Markdown
     void run() {
+        if (!syntax_.shared_language.empty()) {
+            shared_line();
+            return;
+        }
         if (syntax_.dedicated == Dedicated::yaml) {
             yaml();
             return;
@@ -217,6 +224,51 @@ public:
     }
 
 private:
+    void shared_line() {
+        if (!state_.lexical) {
+            state_.lexical =
+                std::make_unique<source::Lexer>(source::named(syntax_.shared_language));
+            state_.lexical->jsx = syntax_.shared_language == "tsx";
+        }
+        state_.lexical->line(line_, &state_.regions);
+        for (const auto& region : state_.regions) {
+            const auto end = region.start + region.length;
+            if (region.kind == source::Kind::comment)
+                emit(region.start, end, Style::comment);
+            else if (region.kind == source::Kind::string)
+                emit(region.start, end, Style::string);
+            else if (region.kind == source::Kind::code) {
+                // Keep original offsets/context, but cap lookahead at this code
+                // region so a variable or word cannot consume an adjacent literal.
+                State unused;
+                LineLexer code{syntax_, tables_, line_.substr(0, end), unused, out_};
+                code.pos_ = region.start;
+                while (code.pos_ < end)
+                    code.code_step();
+            }
+        }
+    }
+
+    // Only style code whose lexical boundaries are already known. In particular,
+    // escaped '#' and comment-like text in literals never re-enter the old lexer.
+    void code_step() {
+        const char c = line_[pos_];
+        if (syntax_.variables == Variables::shell && c == '\\') {
+            pos_ = std::min(pos_ + 2, line_.size());
+        } else if (is_word_start(c)) {
+            word();
+        } else if (c == '$' && syntax_.variables != Variables::none && variable()) {
+            return;
+        } else if (c == syntax_.decorator && is_word_start(next())) {
+            decorator();
+        } else if (is_digit(c) ||
+                   (c == '.' && is_digit(next()) && (pos_ == 0 || line_[pos_ - 1] != '.'))) {
+            number();
+        } else {
+            ++pos_;
+        }
+    }
+
     void emit(std::size_t start, std::size_t end, Style style) {
         if (end > start) {
             out_.push_back({.start = static_cast<std::uint32_t>(start),
@@ -871,7 +923,9 @@ private:
     void word() {
         const std::size_t start = pos_;
         const bool command_start = syntax_.variables == Variables::shell && at_command();
-        while (pos_ < line_.size() && is_word(line_[pos_])) {
+        while (pos_ < line_.size() &&
+               (is_word(line_[pos_]) || (syntax_.shared_language == "nix" &&
+                                         (line_[pos_] == '-' || line_[pos_] == '\'')))) {
             ++pos_;
         }
         const std::string_view name = line_.substr(start, pos_ - start);
@@ -886,7 +940,8 @@ private:
             return;
         }
         bool raw = false;
-        if (tables_.quotes.at(static_cast<unsigned char>(after)) && string_prefix(name, raw)) {
+        if (syntax_.shared_language.empty() &&
+            tables_.quotes.at(static_cast<unsigned char>(after)) && string_prefix(name, raw)) {
             quoted(start, pos_, raw);
             return;
         }
@@ -1816,14 +1871,26 @@ std::string_view interpreter_of(std::string_view first_line) {
 const Language* language_for(std::string_view name, std::string_view mime,
                              std::string_view first_line) {
     const std::span<const Language> languages = all_languages();
+    const auto dialect = [&](const Language& language) -> const Language* {
+        if (language.name == "TypeScript" && name.size() >= 4) {
+            std::string suffix{name.substr(name.size() - 4)};
+            std::ranges::transform(suffix, suffix.begin(), lower);
+            if (suffix == ".tsx") {
+                for (const auto& candidate : languages)
+                    if (candidate.syntax->shared_language == "tsx")
+                        return &candidate;
+            }
+        }
+        return &language;
+    };
     for (const Language& language : languages) {
         if (std::ranges::find(language.mime, mime) != language.mime.end()) {
-            return &language;
+            return dialect(language);
         }
     }
     for (const Language& language : languages) {
         if (std::ranges::find(language.file_names, name) != language.file_names.end()) {
-            return &language;
+            return dialect(language);
         }
     }
     // By the extension, unless the file looks like markup: a Qt Linguist .ts is XML.
@@ -1832,8 +1899,17 @@ const Language* language_for(std::string_view name, std::string_view mime,
         const std::string_view extension = name.substr(dot);
         for (const Language& language : languages) {
             if (std::ranges::find(language.extensions, extension) != language.extensions.end()) {
-                return &language;
+                return dialect(language);
             }
+        }
+    }
+    // Share the native registry's additional names, case handling and shebangs.
+    // Preserve the preview's markup guard and hidden-filename rule.
+    if (!first_line.starts_with('<') && (dot == std::string_view::npos || dot > 0)) {
+        if (const auto* detected = source::detect(name, first_line)) {
+            for (const auto& language : languages)
+                if (language.name == detected->name)
+                    return dialect(language);
         }
     }
     // The program its first line runs, its version allowed after the name: python3.12.
@@ -1844,7 +1920,7 @@ const Language* language_for(std::string_view name, std::string_view mime,
                 if (program.starts_with(interpreter) &&
                     program.substr(interpreter.size()).find_first_not_of("0123456789.") ==
                         std::string_view::npos) {
-                    return &language;
+                    return dialect(language);
                 }
             }
         }
@@ -1862,6 +1938,11 @@ const Language* language_for_fence(std::string_view name) {
         if (std::ranges::find(language.fence_names, folded) != language.fence_names.end()) {
             return &language;
         }
+    }
+    if (const auto* detected = source::named(folded); detected && detected->name != "Markdown") {
+        for (const auto& language : all_languages())
+            if (language.name == detected->name)
+                return &language;
     }
     return nullptr;
 }

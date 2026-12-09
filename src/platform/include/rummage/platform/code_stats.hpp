@@ -9,15 +9,10 @@
 
 #include "rummage/core/event_loop.hpp"
 #include "rummage/core/worker_pool.hpp"
+#include "rummage/source/counts.hpp"
 
 namespace rummage::platform {
-struct CodeCounts {
-    std::uint64_t code{0}, comments{0}, blanks{0};
-
-    [[nodiscard]] std::uint64_t lines() const { return code + comments + blanks; }
-
-    bool operator==(const CodeCounts&) const = default;
-};
+using CodeCounts = source::Counts;
 
 struct CodeFile {
     std::filesystem::path relative;
