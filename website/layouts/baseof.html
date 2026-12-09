@@ -15,6 +15,7 @@
   <meta property="og:image" content="{{ .Site.Params.demoPoster | absURL }}">
   {{ with resources.Get "site.css" | minify | fingerprint }}<link rel="stylesheet" href="{{ .RelPermalink }}" integrity="{{ .Data.Integrity }}">{{ end }}
   {{ with resources.Get "site.js" | minify | fingerprint }}<script src="{{ .RelPermalink }}" integrity="{{ .Data.Integrity }}" defer></script>{{ end }}
+  <script defer src="https://stats.barrulus.com/script.js" data-website-id="400fee6e-0800-47fa-8f9a-db61909693ad"></script>
 </head>
 <body class="{{ if .IsHome }}home{{ else if eq .Section "docs" }}docs{{ else }}inner{{ end }}">
   <a class="skip-link" href="#main">Skip to content</a>

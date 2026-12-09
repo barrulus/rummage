@@ -1,7 +1,8 @@
 # rummage website
 
 A custom Hugo site for `https://rummage-fm.com`, hosted with GitHub Pages.
-No npm, external theme, web fonts, analytics, or application server is required.
+No npm, external theme, web fonts, or application server is required.
+The shared page template loads analytics from `https://stats.barrulus.com/script.js`.
 Use **Hugo 0.170.1** for interactive previews. The build gate downloads and
 verifies that release using the single version/checksum pin in
 `scripts/ci/website.sh`, shared by local preflight and CI. It runs on Linux x86_64
