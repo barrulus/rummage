@@ -296,6 +296,37 @@ TEST_CASE("helpers: the helper reads the same text as this process") {
           text::Failure::unreadable);
 }
 
+TEST_CASE("helpers: shared syntax spans survive isolated decoding and transport") {
+    const TempDir dir;
+    isolate::Helpers helpers{real(1)};
+    const std::array samples{
+        std::pair{"view.tsx", "const v = <div>/* literal */{42}</div>; // end\n"},
+        std::pair{"flake.nix", "let x = \"é ${1 + 2}\"; # comment\nin x\n"},
+        std::pair{"script.py", "x = f\"é {len('x')} # literal\" # comment\n"},
+        std::pair{"script.sh", "echo \"$(printf '%s' '# literal')\" # comment\n"},
+    };
+    for (const auto& [name, content] : samples) {
+        INFO(name);
+        const fs::path file = dir.path / name;
+        std::ofstream{file} << content;
+        for (const text::Limits limits :
+             {text::Limits{}, text::Limits{.max_bytes = 16 * 1024, .max_lines = 12}}) {
+            const text::LoadRequest request{.path = file, .mime = "text/plain", .limits = limits};
+            const auto direct = rummage::formats::text::load(request);
+            const auto isolated = helpers.load_text(request);
+            REQUIRE(direct.failure == text::Failure::none);
+            REQUIRE(isolated.failure == text::Failure::none);
+            CHECK_FALSE(direct.text.language.empty());
+            REQUIRE_FALSE(direct.text.spans.empty());
+            CHECK_FALSE(direct.text.spans.front().empty());
+            CHECK(isolated.text.lines == direct.text.lines);
+            CHECK(isolated.text.language == direct.text.language);
+            CHECK(isolated.text.spans == direct.text.spans);
+        }
+    }
+    CHECK(helpers.running() == 1);
+}
+
 TEST_CASE("helpers: a text request travels whole, and too much is refused") {
     namespace protocol = isolate::protocol;
     const std::vector<std::byte> bytes = protocol::encode_text_request(

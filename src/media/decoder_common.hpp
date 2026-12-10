@@ -196,17 +196,42 @@ picture::Image convert(const AVFrame& frame, AVStream& stream, std::uint32_t wid
     if (scale == nullptr) {
         return {};
     }
+    // swscale's SIMD converters need aligned, padded rows even when no scaling is
+    // needed. A tightly packed vector can be overrun at screen-capture widths such
+    // as 968 pixels. Let FFmpeg allocate its working frame, then pack only the
+    // visible pixels for our image/wire format.
+    auto* converted = av_frame_alloc();
+    if (converted == nullptr) {
+        sws_freeContext(scale);
+        return {};
+    }
+    converted->format = AV_PIX_FMT_RGBA;
+    converted->width = w;
+    converted->height = h;
+    if (av_frame_get_buffer(converted, 0) < 0) {
+        av_frame_free(&converted);
+        sws_freeContext(scale);
+        return {};
+    }
+    const int lines = sws_scale(scale, frame.data, frame.linesize, 0, frame.height, converted->data,
+                                converted->linesize);
+    sws_freeContext(scale);
+    if (lines != h) {
+        av_frame_free(&converted);
+        return {};
+    }
     picture::Image image{.width = static_cast<std::uint32_t>(w),
                          .height = static_cast<std::uint32_t>(h),
                          .rgba = std::vector<std::uint8_t>(static_cast<std::size_t>(w) *
                                                            static_cast<std::size_t>(h) * 4)};
-    std::array<std::uint8_t*, 4> output{image.rgba.data(), nullptr, nullptr, nullptr};
-    std::array<int, 4> strides{w * 4, 0, 0, 0};
-    const int lines = sws_scale(scale, frame.data, frame.linesize, 0, frame.height, output.data(),
-                                strides.data());
-    sws_freeContext(scale);
-    return lines == h ? picture::apply_orientation(std::move(image), orientation)
-                      : picture::Image{};
+    const auto row_bytes = static_cast<std::size_t>(w) * 4;
+    for (int y = 0; y < h; ++y) {
+        const auto row = static_cast<std::size_t>(y);
+        std::copy_n(converted->data[0] + row * static_cast<std::size_t>(converted->linesize[0]),
+                    row_bytes, image.rgba.data() + row * row_bytes);
+    }
+    av_frame_free(&converted);
+    return picture::apply_orientation(std::move(image), orientation);
 }
 }  // namespace
 

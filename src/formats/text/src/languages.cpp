@@ -150,10 +150,10 @@ constexpr Syntax kPython{
     .constants = kPythonConstants,
     .camel_case_types = true,
     .capitals = Style::number,
+    .shared_language = "python",
 };
 
 constexpr std::array<std::string_view, 2> kPythonMime{"text/x-python3", "text/x-python"};
-constexpr std::array<std::string_view, 2> kPythonExtensions{".py", ".pyi"};
 constexpr std::array<std::string_view, 2> kPythonInterpreters{"python", "pypy"};
 
 // ---------------------------------------------------------------------------------------------
@@ -190,13 +190,36 @@ constexpr Syntax kJavaScript{
     .constants = kJsConstants,
     .camel_case_types = true,
     .capitals = Style::number,
+    .shared_language = "js",
 };
 
 constexpr std::array<std::string_view, 2> kJsMime{"text/javascript", "application/javascript"};
-constexpr std::array<std::string_view, 4> kJsExtensions{".js", ".mjs", ".cjs", ".jsx"};
 constexpr std::array<std::string_view, 3> kJsInterpreters{"node", "deno", "bun"};
 constexpr std::array<std::string_view, 2> kTsMime{"text/x-typescript", "application/x-typescript"};
-constexpr std::array<std::string_view, 4> kTsExtensions{".ts", ".mts", ".cts", ".tsx"};
+
+constexpr Syntax kTypeScript = [] {
+    auto syntax = kJavaScript;
+    syntax.shared_language = "ts";
+    return syntax;
+}();
+constexpr Syntax kTsx = [] {
+    auto syntax = kJavaScript;
+    syntax.shared_language = "tsx";
+    return syntax;
+}();
+constexpr std::array<std::string_view, 1> kTsxFences{"tsx"};
+
+constexpr auto kNixKeywords = std::to_array<std::string_view>({
+    "assert", "else", "if", "in", "inherit", "let", "or", "rec", "then", "with",
+});
+constexpr auto kNixConstants = std::to_array<std::string_view>({"true", "false", "null"});
+constexpr Syntax kNix{
+    .keywords = kNixKeywords,
+    .constants = kNixConstants,
+    .shared_language = "nix",
+};
+constexpr std::array<std::string_view, 2> kNixMime{"text/x-nix", "application/x-nix"};
+constexpr std::array<std::string_view, 1> kNixFences{"nix"};
 
 // ---------------------------------------------------------------------------------------------
 // Lua and Luau
@@ -263,6 +286,7 @@ constexpr Syntax kShell{
     .keywords = kShellKeywords,
     .constants = kShellConstants,
     .functions = kShellBuiltins,
+    .shared_language = "sh",
 };
 
 constexpr auto kFishKeywords = std::to_array<std::string_view>({
@@ -288,7 +312,6 @@ constexpr Syntax kFish{
 };
 
 constexpr std::array<std::string_view, 1> kShellMime{"application/x-shellscript"};
-constexpr std::array<std::string_view, 4> kShellExtensions{".sh", ".bash", ".zsh", ".ksh"};
 constexpr std::array<std::string_view, 12> kShellNames{
     ".bashrc", ".bash_profile", ".bash_logout", ".bash_aliases", ".profile", ".zshrc",
     ".zprofile", ".zshenv", ".envrc", "PKGBUILD", "APKBUILD", "template",
@@ -460,7 +483,7 @@ constexpr std::array<std::string_view, 5> kPythonFences{"python", "py", "python3
 constexpr std::array<std::string_view, 6> kJsFences{
     "javascript", "js", "jsx", "mjs", "cjs", "node",
 };
-constexpr std::array<std::string_view, 3> kTsFences{"typescript", "ts", "tsx"};
+constexpr std::array<std::string_view, 2> kTsFences{"typescript", "ts"};
 constexpr std::array<std::string_view, 1> kLuaFences{"lua"};
 constexpr std::array<std::string_view, 1> kLuauFences{"luau"};
 constexpr std::array<std::string_view, 7> kShellFences{
@@ -491,21 +514,18 @@ constexpr std::array kLanguages{
              .syntax = &kRust},
     Language{.name = "Python",
              .mime = kPythonMime,
-             .extensions = kPythonExtensions,
              .interpreters = kPythonInterpreters,
              .fence_names = kPythonFences,
              .syntax = &kPython},
     Language{.name = "JavaScript",
              .mime = kJsMime,
-             .extensions = kJsExtensions,
              .interpreters = kJsInterpreters,
              .fence_names = kJsFences,
              .syntax = &kJavaScript},
-    Language{.name = "TypeScript",
-             .mime = kTsMime,
-             .extensions = kTsExtensions,
-             .fence_names = kTsFences,
-             .syntax = &kJavaScript},
+    Language{
+        .name = "TypeScript", .mime = kTsMime, .fence_names = kTsFences, .syntax = &kTypeScript},
+    Language{.name = "TypeScript", .fence_names = kTsxFences, .syntax = &kTsx},
+    Language{.name = "Nix", .mime = kNixMime, .fence_names = kNixFences, .syntax = &kNix},
     Language{.name = "Lua",
              .mime = kLuaMime,
              .extensions = kLuaExtensions,
@@ -519,7 +539,6 @@ constexpr std::array kLanguages{
              .syntax = &kLua},
     Language{.name = "Shell",
              .mime = kShellMime,
-             .extensions = kShellExtensions,
              .file_names = kShellNames,
              .interpreters = kShellInterpreters,
              .fence_names = kShellFences,

@@ -92,6 +92,7 @@ struct Syntax {
     bool suffix_t_types{false};                      // size_t, uint32_t: types
     std::optional<rummage::text::Style> capitals{};  // RUMMAGE_VERSION: a macro (C), a constant
     Dedicated dedicated{Dedicated::none};
+    std::string_view shared_language{};  // shared lexer; tables above supply code styles
 };
 
 struct Language {

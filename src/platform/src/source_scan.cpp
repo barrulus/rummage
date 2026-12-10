@@ -13,7 +13,8 @@
 #include <unistd.h>
 
 #include "rummage/fs/measure.hpp"
-#include "source_lexer.hpp"
+#include "rummage/platform/code_stats.hpp"
+#include "rummage/source/lexer.hpp"
 
 namespace rummage::platform {
 namespace {

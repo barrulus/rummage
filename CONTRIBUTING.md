@@ -40,11 +40,10 @@ coverage. SVG changes follow the existing
   Dependency, CMake, packaging, helper or install-layout changes also require
   `python3 scripts/ci/preflight.py all` (Nix and Docker). A Nix pass alone does not
   verify native packages. See [preflight](contributing/ci-packaging.md#local-preflight).
-- CI runs automatically on pushes/merges to `main`; PRs do not trigger it. Before merging,
-  dispatch the workflow manually for the branch and require the test gate and every
-  package job to pass on the current PR revision;
-  update/retest against current `main` when concurrent changes affect dependencies
-  or packaging. Do not merge a known failing check as an unrelated failure.
+- CI builds, tests and packages automatically after every push or merge to `main`.
+  PRs and feature branches do not run package CI, and there is no manual build step.
+  Run the relevant local preflight checks before merging, then inspect the automatic
+  main run. Development downloads are published only after its checks pass.
 - State the problem and resulting user-visible behavior.
 - Explain relevant tradeoffs, dependency changes and compatibility effects.
 - List checks actually run and any failures or environment limits.

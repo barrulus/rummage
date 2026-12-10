@@ -1,11 +1,11 @@
-#include "source_lexer.hpp"
+#include "rummage/source/lexer.hpp"
 
 #include <algorithm>
 #include <array>
 #include <cctype>
 #include <unordered_map>
 
-namespace rummage::platform::source {
+namespace rummage::source {
 namespace {
 // Independently authored registry; additions select a lexical family, not an external engine.
 constexpr Language registry[]{
@@ -150,11 +150,56 @@ bool yaml_value(std::string_view before) {
            std::string_view{":,[{?"}.find(before.back()) != std::string_view::npos;
 }
 
-void add(CodeCounts& a, CodeCounts b) {
+void add(Counts& a, Counts b) {
     a.code += b.code;
     a.comments += b.comments;
     a.blanks += b.blanks;
 }
+
+// Optional output is deliberately separate from line classification: whitespace-only
+// lines still count as blank even when their bytes belong to a string or comment.
+void emit(std::vector<Span>* spans, std::size_t start, std::size_t end, Kind kind) {
+    if (!spans || start >= end)
+        return;
+    if (!spans->empty() && spans->back().kind == kind &&
+        spans->back().start + spans->back().length == start)
+        spans->back().length += end - start;
+    else
+        spans->push_back({start, end - start, kind});
+}
+
+// Record each consumed lexical step, including opening/closing delimiters. A
+// transition into a string/comment owns its delimiter; interpolation bodies are
+// ordinary code on the following step. No token storage is needed by counters.
+struct Step {
+    std::vector<Span>* spans;
+    const Lexer& lexer;
+    const std::size_t& position;
+    std::size_t start, size;
+    Kind kind;
+
+    Step(std::vector<Span>* output, const Lexer& state, const std::size_t& at, std::size_t length)
+        : spans{output},
+          lexer{state},
+          position{at},
+          start{at},
+          size{length},
+          kind{state.block_depth    ? Kind::comment
+               : !state.end.empty() ? Kind::string
+                                    : Kind::code} {}
+
+    ~Step() {
+        if (!spans)
+            return;
+        if (kind == Kind::code || kind == Kind::plain) {
+            if (lexer.block_depth)
+                kind = Kind::comment;
+            else if (!lexer.end.empty())
+                kind = Kind::string;
+        }
+        emit(spans, start, std::min(position, size), kind);
+    }
+};
 
 // Keep each delimiter search moving forward within one physical line. Without
 // this cache, a distant quote gets searched again for every preceding escape.
@@ -350,13 +395,14 @@ const Language* detect(std::string_view filename, std::string_view first) {
     return nullptr;
 }
 
-CodeCounts Lexer::javascript_line(std::string_view text) {
+Counts Lexer::javascript_line(std::string_view text, std::vector<Span>* spans) {
     bool code = false, comment = false;
     bool jump_statement = false;
     CharSearch quotes, escapes, dollars;
     const bool blank = trim(text).empty();
     if (js_first && text.starts_with("#!")) {
         js_first = false;
+        emit(spans, 0, text.size(), Kind::comment);
         return {0, 1, 0};
     }
     js_first = false;
@@ -369,12 +415,15 @@ CodeCounts Lexer::javascript_line(std::string_view text) {
         return true;
     };
     for (std::size_t i = 0; i < text.size() && !unsupported && !limited;) {
+        Step step{spans, *this, i, text.size()};
         const auto rest = text.substr(i);
         if (block_depth) {
             comment = true;
             const auto at = text.find("*/", i);
-            if (at == text.npos)
+            if (at == text.npos) {
+                i = text.size();
                 break;
+            }
             i = at + 2;
             block_depth = 0;
             continue;
@@ -405,8 +454,10 @@ CodeCounts Lexer::javascript_line(std::string_view text) {
                     std::min(quotes.find(text, quote, i + 1), escapes.find(text, '\\', i + 1));
                 if (quote == '`')
                     next = std::min(next, dollars.find(text, '$', i + 1));
-                if (next == text.npos)
+                if (next == text.npos) {
+                    i = text.size();
                     break;
+                }
                 i = next;
             }
             continue;
@@ -416,11 +467,14 @@ CodeCounts Lexer::javascript_line(std::string_view text) {
             continue;
         }
         if (!jsx_stack.empty() && jsx_expr_depth == jsx_stack.back().base) {
+            step.kind = Kind::plain;
             auto& frame = jsx_stack.back();
             if (!frame.children) {
                 // JSX opening tag: comments between attributes are comments.
                 if (rest.starts_with("//")) {
                     comment = true;
+                    step.kind = Kind::comment;
+                    i = text.size();
                     break;
                 }
                 if (rest.starts_with("/*")) {
@@ -489,6 +543,8 @@ CodeCounts Lexer::javascript_line(std::string_view text) {
         }
         if (rest.starts_with("//")) {
             comment = true;
+            step.kind = Kind::comment;
+            i = text.size();
             break;
         }
         if (rest.starts_with("/*")) {
@@ -504,6 +560,7 @@ CodeCounts Lexer::javascript_line(std::string_view text) {
                 break;
             }
             if (js_goal == JsGoal::expression) {
+                step.kind = Kind::string;
                 bool in_class = false, escape = false, closed = false;
                 for (++i; i < text.size();) {
                     const char c = text[i++];
@@ -736,19 +793,28 @@ CodeCounts Lexer::javascript_line(std::string_view text) {
         js_goal = JsGoal::expression;
     }
     escaped = false;  // A backslash-newline continues the string, not the next character's escape.
-    return blank     ? CodeCounts{0, 0, 1}
-           : code    ? CodeCounts{1, 0, 0}
-           : comment ? CodeCounts{0, 1, 0}
-                     : CodeCounts{1, 0, 0};
+    return blank     ? Counts{0, 0, 1}
+           : code    ? Counts{1, 0, 0}
+           : comment ? Counts{0, 1, 0}
+                     : Counts{1, 0, 0};
 }
 
-CodeCounts Lexer::line(std::string_view text) {
+Counts Lexer::line(std::string_view text, std::vector<Span>* spans) {
+    if (spans)
+        spans->clear();
+    const auto counts = scan_line(text, (limited || unsupported) ? nullptr : spans);
+    if (spans && (limited || unsupported))
+        spans->clear();
+    return counts;
+}
+
+Counts Lexer::scan_line(std::string_view text, std::vector<Span>* spans) {
     const auto syntax = language->syntax;
     const auto stripped = trim(text);
     if (syntax == Syntax::java && text.find("\\u") != text.npos)
         unsupported = true;  // Unicode escape preprocessing can introduce comments/newlines.
     if (syntax == Syntax::js)
-        return javascript_line(text);
+        return javascript_line(text, spans);
     CharSearch quotes, escapes, dollars, backticks, hashes, open_braces, close_braces;
     const bool continuation = shell_continued;
     shell_continued = false;
@@ -782,7 +848,8 @@ CodeCounts Lexer::line(std::string_view text) {
             closes = candidate == doc.delimiter;
         if (closes)
             heredocs.pop_front();
-        return stripped.empty() ? CodeCounts{0, 0, 1} : CodeCounts{1, 0, 0};
+        emit(spans, 0, text.size(), Kind::string);
+        return stripped.empty() ? Counts{0, 0, 1} : Counts{1, 0, 0};
     }
     if (syntax == Syntax::ruby && end.empty()) {
         const auto marker = [&](std::string_view value) {
@@ -791,7 +858,8 @@ CodeCounts Lexer::line(std::string_view text) {
         };
         if (ruby_comment || marker("=begin")) {
             ruby_comment = !marker("=end");
-            return stripped.empty() ? CodeCounts{0, 0, 1} : CodeCounts{0, 1, 0};
+            emit(spans, 0, text.size(), Kind::comment);
+            return stripped.empty() ? Counts{0, 0, 1} : Counts{0, 1, 0};
         }
     }
     if (yaml_indent >= 0 && !stripped.empty()) {
@@ -800,25 +868,34 @@ CodeCounts Lexer::line(std::string_view text) {
             yaml_indent = static_cast<int>(indent) - 1;
             yaml_pending = false;
         }
-        if (indent > static_cast<std::size_t>(yaml_indent))
+        if (indent > static_cast<std::size_t>(yaml_indent)) {
+            emit(spans, 0, text.size(), Kind::string);
             return {1, 0, 0};
+        }
         yaml_indent = -1;
         yaml_pending = false;
     }
-    if (syntax == Syntax::markdown)
-        return stripped.empty() ? CodeCounts{0, 0, 1} : CodeCounts{0, 1, 0};
-    if (syntax == Syntax::json)
-        return stripped.empty() ? CodeCounts{0, 0, 1} : CodeCounts{1, 0, 0};
+    if (syntax == Syntax::markdown) {
+        emit(spans, 0, text.size(), Kind::plain);
+        return stripped.empty() ? Counts{0, 0, 1} : Counts{0, 1, 0};
+    }
+    if (syntax == Syntax::json) {
+        emit(spans, 0, text.size(), Kind::plain);
+        return stripped.empty() ? Counts{0, 0, 1} : Counts{1, 0, 0};
+    }
     bool code = false, comment = false, python_fstring = false;
     if (syntax == Syntax::batch) {
         const auto folded = lower(stripped);
         if (folded.starts_with("::") ||
-            (folded.starts_with("rem") && (folded.size() == 3 || space(folded[3]))))
+            (folded.starts_with("rem") && (folded.size() == 3 || space(folded[3])))) {
+            emit(spans, 0, text.size(), Kind::comment);
             return {0, 1, 0};
+        }
     }
     if (continued_comment) {
         continued_comment = text.ends_with('\\');
-        return stripped.empty() ? CodeCounts{0, 0, 1} : CodeCounts{0, 1, 0};
+        emit(spans, 0, text.size(), Kind::comment);
+        return stripped.empty() ? Counts{0, 0, 1} : Counts{0, 1, 0};
     }
     const bool slash = syntax == Syntax::c || syntax == Syntax::cpp || syntax == Syntax::rust ||
                        syntax == Syntax::js || syntax == Syntax::java || syntax == Syntax::csharp ||
@@ -830,6 +907,7 @@ CodeCounts Lexer::line(std::string_view text) {
                       syntax == Syntax::cmake || syntax == Syntax::ruby || syntax == Syntax::make ||
                       syntax == Syntax::php || syntax == Syntax::powershell || syntax == Syntax::m4;
     for (std::size_t i = 0; i < text.size();) {
+        Step step{spans, *this, i, text.size()};
         const auto rest = text.substr(i);
         if (block_depth) {
             comment = true;
@@ -839,6 +917,7 @@ CodeCounts Lexer::line(std::string_view text) {
             if (next == text.npos) {
                 if ((syntax == Syntax::c || syntax == Syntax::cpp) && text.ends_with("*\\"))
                     unsupported = true;
+                i = text.size();
                 break;
             }
             if (next != i) {
@@ -882,8 +961,10 @@ CodeCounts Lexer::line(std::string_view text) {
                 }
                 if (syntax == Syntax::ruby && end == "\"")
                     next = std::min(next, hashes.find(text, '#', i));
-                if (next == text.npos)
+                if (next == text.npos) {
+                    i = text.size();
                     break;
+                }
                 if (next != i) {
                     i = next;
                     continue;
@@ -997,6 +1078,8 @@ CodeCounts Lexer::line(std::string_view text) {
             comment = true;
             continued_comment =
                 (syntax == Syntax::c || syntax == Syntax::cpp) && text.ends_with('\\');
+            step.kind = Kind::comment;
+            i = text.size();
             break;
         }
         if (((slash || syntax == Syntax::css || syntax == Syntax::nix || syntax == Syntax::sql) &&
@@ -1182,6 +1265,7 @@ CodeCounts Lexer::line(std::string_view text) {
                 heredocs.push_back({delimiter, tabs, quoted, {}, false, false});
             else
                 limited = true;
+            step.kind = Kind::string;
             i += j;
             continue;
         }
@@ -1221,16 +1305,17 @@ CodeCounts Lexer::line(std::string_view text) {
                 continue;
             }
         }
-        // Python f-strings interpolate {…} expressions whose nested quotes and
-        // replacement fields belong inside the braces. Mark the prefix so string
-        // entry can track those braces instead of omitting the whole file.
-        if (syntax == Syntax::python) {
-            auto prefix = rest.substr(0, std::min(std::size_t{3}, rest.size()));
+        if (syntax == Syntax::python && (i == 0 || !identifier(text[i - 1]))) {
+            const auto prefix = rest.substr(0, std::min(std::size_t{3}, rest.size()));
             const auto quote = prefix.find_first_of("\"'");
             if (quote != prefix.npos && quote > 0) {
                 const auto letters = lower(prefix.substr(0, quote));
-                if (letters == "f" || letters == "fr" || letters == "rf")
-                    python_fstring = true;
+                if (word("b br f fr r rb rf t tr rt u", letters)) {
+                    python_fstring = letters.find_first_of("ft") != letters.npos;
+                    step.kind = Kind::string;
+                    i += quote;
+                    continue;
+                }
             }
         }
         if (syntax == Syntax::csharp && (rest.starts_with("$\"") || rest.starts_with("$@\"") ||
@@ -1363,6 +1448,8 @@ CodeCounts Lexer::line(std::string_view text) {
                 else
                     limited = true;
             }
+            if (has_delimiter)
+                step.kind = Kind::string;
             i += std::max(j, std::size_t{2});
             continue;
         }
@@ -1450,7 +1537,7 @@ CodeCounts Lexer::line(std::string_view text) {
         fstring = false;
     }
     escaped = false;
-    return code ? CodeCounts{1, 0, 0} : comment ? CodeCounts{0, 1, 0} : CodeCounts{0, 0, 1};
+    return code ? Counts{1, 0, 0} : comment ? Counts{0, 1, 0} : Counts{0, 0, 1};
 }
 
 FileLexer::FileLexer(const Language* language, std::string_view filename) : parent{language} {
@@ -1542,4 +1629,4 @@ void FileLexer::line(std::string_view text) {
     }
     add(counts[""], parent.line(text));
 }
-}  // namespace rummage::platform::source
+}  // namespace rummage::source

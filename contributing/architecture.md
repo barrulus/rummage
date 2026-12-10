@@ -18,6 +18,7 @@ aliases follow the `rummage::` namespace.
 | `src/theme` | Palette parsing, desktop colours, syntax colours and accent application icon |
 | `src/fs` | Directory models/watchers, MIME, sort/selection, search, places, transfers, trash and undo |
 | `src/views` | Browser, columns/grid/details, sidebar, tabs, palettes, menus, dialogs, Quick Look and picker UI |
+| `src/source` | Language registry and streaming lexical analysis shared by Insights and isolated text previews; no IO or UI dependencies |
 | `src/platform` | D-Bus, desktop entries/app associations, launching, archives, notifications, devices and portal backend |
 | `src/engines` | Manifest parsing, program discovery and MIME-family routing |
 | `src/picture` | Image types, geometry/scaling, cache image support and loader interface |
@@ -186,6 +187,23 @@ blending preserves destination alpha. Custom background files implement the same
 `effect(vec2)` interface as the built-in background; reload compiles a replacement
 before swapping the active program. The settings preview uses its own `ui::Motion`
 instance and never dispatches filesystem operations.
+
+## Shared source lexing
+
+`rummage::source` supplies language detection and a stateful lexer. Counting callers
+omit span output, avoiding token storage. Text previews request a partition of each
+UTF-8 line into code, string, comment and literal-text byte ranges, then apply their
+keyword/type/function tables only to code. Unsupported syntax or a lexer limit
+clears span output for that line and subsequent lines in the same lexer instance.
+Preview limits and helper isolation remain in the text family; the source library
+does not read files or link platform services. Markdown fences create independent
+lexer instances so a failed or unfinished block cannot affect the next block.
+
+JS/TS, Python, shell and Nix use this shared path. Other preview languages retain
+their existing lexers, including the dedicated Markdown, diff and configuration
+styles. Changes to lexical boundaries should run both `source-analysis` and
+`syntax-highlighting`, including the fixture partition and byte-offset checks.
+
 
 ## Change entry points
 

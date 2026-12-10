@@ -4,10 +4,10 @@
 
 #include "rummage/text/text.hpp"
 
-// Syntax colours for the text family (ROADMAP 3b-2): which language a file is in, and its lines'
-// coloured pieces. Our own lexers, small: one driven by a table per language (keywords, comments,
-// strings, numbers), with a state carried from line to line for comments and strings that span
-// several. Linked into the base engine, never into rummage.
+// Syntax colours for the text family: language detection and coloured byte spans.
+// The shared source lexer supplies JS/TS, Python, shell and Nix boundaries; code
+// styles and the other language lexers live here. State persists across lines.
+// Linked into the base engine, never into rummage.
 namespace rummage::formats::text {
 
 struct Language;

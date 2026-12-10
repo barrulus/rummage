@@ -1,6 +1,7 @@
 #include "rummage/formats/text/syntax.hpp"
 
 #include <cstddef>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -261,7 +262,7 @@ TEST_CASE("syntax: Python") {
           Lines{"{k:def} {f:greet}(name: {t:str}) -> {n:None}:"});
     CHECK(python({"@app.route(\"/\")"}) == Lines{"{f:@app.route}({s:\"/\"})"});
     CHECK(python({R"(x = f"hi {name}" + r'\d' + b"\x00" + Rb'\w' + u"é")"}) ==
-          Lines{R"(x = {s:f"hi {name}"} + {s:r'\d'} + {s:b"\x00"} + {s:Rb'\w'} + {s:u"é"})"});
+          Lines{R"(x = {s:f"hi {}name{s:}"} + {s:r'\d'} + {s:b"\x00"} + {s:Rb'\w'} + {s:u"é"})"});
     // Triple quotes over lines; one quote ends with its line.
     CHECK(python({R"(""")", "Docs, with 'quotes'.", R"(""" + x)"}) ==
           Lines{R"({s:"""})", R"({s:Docs, with 'quotes'.})", R"({s:"""} + x)"});
@@ -276,7 +277,7 @@ TEST_CASE("syntax: Python") {
 
 TEST_CASE("syntax: JavaScript and TypeScript") {
     CHECK(js({"const x = `a ${b}`; let y = null ?? undefined;"}) ==
-          Lines{"{k:const} x = {s:`a ${b}`}; {k:let} y = {n:null} ?? {n:undefined};"});
+          Lines{"{k:const} x = {s:`a ${}b{s:}`}; {k:let} y = {n:null} ?? {n:undefined};"});
     CHECK(js({"const t = `one", "two`;"}) == Lines{"{k:const} t = {s:`one}", "{s:two`};"});
     CHECK(js({"/** docs */ export default function f() {}"}) ==
           Lines{"{c:/** docs */} {k:export} {k:default} {k:function} {f:f}() {}"});
@@ -632,4 +633,139 @@ TEST_CASE("syntax: git's patch mails") {
     CHECK(diff({"@@ -1 +1 @@", "-a", "+b", "From 1 Mon Sep 17 00:00:00 2001", "- item"}) ==
           Lines{"{f:@@ -1 +1 @@}", "{r:-a}", "{a:+b}", "{k:From 1 Mon Sep 17 00:00:00 2001}",
                 "- item"});
+}
+
+namespace {
+std::optional<text::Style> style_of(const text::Text& value, std::size_t line,
+                                    std::string_view needle) {
+    const auto at = value.lines.at(line).find(needle);
+    REQUIRE(at != std::string::npos);
+    if (value.spans.empty())
+        return {};
+    for (const auto& span : value.spans.at(line))
+        if (span.start <= at && at < span.start + span.length)
+            return span.style;
+    return {};
+}
+
+text::Text preview(Lines lines, std::string_view name) {
+    text::Text value;
+    value.lines = std::move(lines);
+    family::colour(value, name, "text/plain");
+    return value;
+}
+}  // namespace
+
+TEST_CASE("syntax: shared JavaScript boundaries distinguish regex, division and interpolation") {
+    const auto value =
+        preview({"const re = /[/*]/; // actual", "const x = `é ${fn(42) /* inner */} tail`;",
+                 "const y = x / 2; // division"},
+                "app.js");
+    CHECK(style_of(value, 0, "/[/*]/") == text::Style::string);
+    CHECK(style_of(value, 0, "// actual") == text::Style::comment);
+    CHECK(style_of(value, 1, "é") == text::Style::string);
+    CHECK(style_of(value, 1, "fn") == text::Style::function);
+    CHECK(style_of(value, 1, "42") == text::Style::number);
+    CHECK(style_of(value, 1, "/* inner */") == text::Style::comment);
+    CHECK(style_of(value, 1, "tail") == text::Style::string);
+    CHECK_FALSE(style_of(value, 2, "/ 2").has_value());
+    CHECK(style_of(value, 2, "// division") == text::Style::comment);
+}
+
+TEST_CASE("syntax: JSX and TSX text is distinct from embedded code") {
+    for (const auto name : {"view.jsx", "view.tsx", "view.TSX"}) {
+        INFO(name);
+        const auto value =
+            preview({"const v = <div>/* literal */{42 /* inner */}</div>; // end"}, name);
+        CHECK_FALSE(style_of(value, 0, "/* literal */").has_value());
+        CHECK(style_of(value, 0, "42") == text::Style::number);
+        CHECK(style_of(value, 0, "/* inner */") == text::Style::comment);
+        CHECK(style_of(value, 0, "// end") == text::Style::comment);
+    }
+    // A type assertion in ordinary TypeScript must not switch into JSX text.
+    const auto ts_value = preview({"const x = <number>42; // end"}, "value.ts");
+    CHECK(style_of(ts_value, 0, "number") == text::Style::type);
+    CHECK(style_of(ts_value, 0, "42") == text::Style::number);
+    CHECK(style_of(ts_value, 0, "// end") == text::Style::comment);
+    text::Text mime_value;
+    mime_value.lines = {"const v = <div>/* literal */</div>; // end"};
+    family::colour(mime_value, "view.tsx", "text/x-typescript");
+    CHECK_FALSE(style_of(mime_value, 0, "/* literal */").has_value());
+    CHECK(style_of(mime_value, 0, "// end") == text::Style::comment);
+}
+
+TEST_CASE("syntax: Python replacement fields have their own strings and comments") {
+    const auto value = preview({R"(x = f"é {fn("nested")} # literal" # outside)",
+                                "y = f\"\"\"{1 # inner", " + 2} tail\"\"\""},
+                               "value.py");
+    CHECK(style_of(value, 0, "f\"") == text::Style::string);
+    CHECK(style_of(value, 0, "fn") == text::Style::function);
+    CHECK(style_of(value, 0, "nested") == text::Style::string);
+    CHECK(style_of(value, 0, "# literal") == text::Style::string);
+    CHECK(style_of(value, 0, "# outside") == text::Style::comment);
+    CHECK(style_of(value, 1, "# inner") == text::Style::comment);
+    CHECK(style_of(value, 2, "2") == text::Style::number);
+    CHECK(style_of(value, 2, "tail") == text::Style::string);
+}
+
+TEST_CASE("syntax: shell command substitutions and queued heredocs use shared state") {
+    const auto value = preview(
+        {R"(msg="$(printf '%s' "# literal"; # inner)", "echo done)\" # outside",
+         "echo \\#literal # real", "cat <<A <<'B'", "# body A", "A", "# body B", "B", "echo done"},
+        "run.sh");
+    CHECK(style_of(value, 0, "printf") == text::Style::function);
+    CHECK(style_of(value, 0, "# literal") == text::Style::string);
+    CHECK(style_of(value, 0, "# inner") == text::Style::comment);
+    CHECK(style_of(value, 1, "echo") == text::Style::function);
+    CHECK(style_of(value, 1, "# outside") == text::Style::comment);
+    CHECK_FALSE(style_of(value, 2, "#literal").has_value());
+    CHECK(style_of(value, 2, "# real") == text::Style::comment);
+    CHECK(style_of(value, 4, "# body A") == text::Style::string);
+    CHECK(style_of(value, 6, "# body B") == text::Style::string);
+    CHECK(style_of(value, 8, "echo") == text::Style::function);
+}
+
+TEST_CASE("syntax: Nix detection, identifiers and nested interpolation") {
+    const auto value = preview({R"(let name' = "é ${if true then "x" else "y"}"; # note)",
+                                "in ''literal ''${escaped} ${1 + 2} tail''"},
+                               "flake.nix");
+    CHECK(value.language == "Nix");
+    CHECK(style_of(value, 0, "let") == text::Style::keyword);
+    CHECK_FALSE(style_of(value, 0, "name'").has_value());
+    CHECK(style_of(value, 0, "é") == text::Style::string);
+    CHECK(style_of(value, 0, "if") == text::Style::keyword);
+    CHECK(style_of(value, 0, "true") == text::Style::number);
+    CHECK(style_of(value, 0, "# note") == text::Style::comment);
+    CHECK(style_of(value, 1, "escaped") == text::Style::string);
+    CHECK(style_of(value, 1, "1") == text::Style::number);
+    CHECK(style_of(value, 1, "tail") == text::Style::string);
+    CHECK(preview({"pass"}, "SConstruct").language == "Python");
+    CHECK(preview({"pass"}, "main.PYW").language == "Python");
+    CHECK(preview({"#!/usr/bin/env NAME=value python3", "pass"}, "tool").language == "Python");
+}
+
+TEST_CASE("syntax: shared lexer limits and unsupported syntax leave the remainder plain") {
+    const auto value =
+        preview({"const good = 1;", "const re = /[[a]--[b]]/v;", "const next = 2;"}, "app.js");
+    CHECK(style_of(value, 0, "const") == text::Style::keyword);
+    REQUIRE(value.spans.size() == 3);
+    CHECK(value.spans[1].empty());
+    CHECK(value.spans[2].empty());
+    const auto deep = preview({std::string(300, '('), "const next = 2;"}, "app.js");
+    CHECK(deep.spans[0].empty());
+    CHECK(deep.spans[1].empty());
+}
+
+TEST_CASE("syntax: Markdown fences share the preview lexer and reset between blocks") {
+    const auto value = preview({"```tsx", "const v = <div>/* literal */{42}</div>; // end", "```",
+                                "```nix", "let x = 1; in x", "```", "```js", "/[[a]--[b]]/v", "```",
+                                "```js", "const ok = 1;", "```"},
+                               "README.md");
+    CHECK_FALSE(style_of(value, 1, "/* literal */").has_value());
+    CHECK(style_of(value, 1, "42") == text::Style::number);
+    CHECK(style_of(value, 1, "// end") == text::Style::comment);
+    CHECK(style_of(value, 4, "let") == text::Style::keyword);
+    CHECK(value.spans[7].empty());
+    CHECK(style_of(value, 10, "const") == text::Style::keyword);
+    CHECK_FALSE(value.markdown.blocks.empty());
 }

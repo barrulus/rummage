@@ -24,7 +24,7 @@ class WorkflowGateTest(unittest.TestCase):
                 self.assertNotIn('!cancelled()', header)
                 self.assertNotIn('continue-on-error:', header)
 
-    def test_tests_are_not_skipped_for_manual_or_reused_builds(self):
+    def test_tests_are_not_skipped(self):
         header = self.jobs['tests'].split('    steps:', 1)[0]
         self.assertNotIn('    if:', header)
         self.assertNotIn('continue-on-error:', self.jobs['tests'])
@@ -34,22 +34,8 @@ class WorkflowGateTest(unittest.TestCase):
 
     def test_download_preparation_requires_successful_tests(self):
         self.assertIn('tests', self.dependencies('downloads'))
-        self.assertIn("needs.tests.result == 'success'", self.jobs['downloads'])
-
-    def test_instrumentation_is_manual_opt_in_and_not_a_normal_test_dependency(self):
-        workflow = (ROOT / '.github/workflows/ci.yml').read_text()
-        inputs = workflow.split('  workflow_dispatch:\n', 1)[1].split('\npermissions:', 1)[0]
-        self.assertRegex(inputs, r'(?s)instrumentation:\n.*?type: boolean\n        default: false')
-        header = self.jobs['instrumentation'].split('    steps:', 1)[0]
-        self.assertIn("if: github.event_name == 'workflow_dispatch' && inputs.instrumentation == true", header)
-        self.assertNotIn('instrumentation', self.dependencies('tests'))
-
-    def test_requested_instrumentation_must_pass_before_download_publication(self):
-        self.assertIn('instrumentation', self.dependencies('downloads'))
-        gate = self.jobs['downloads'].split('    runs-on:', 1)[0]
-        self.assertIn("!cancelled()", gate)  # Explicit status check allows the optional skipped job.
-        self.assertIn("inputs.instrumentation == true && needs.instrumentation.result == 'success'", gate)
-        self.assertIn("inputs.instrumentation != true && needs.instrumentation.result == 'skipped'", gate)
+        self.assertEqual(self.dependencies('downloads'), {'tests', 'nix', 'native'})
+        self.assertNotIn('    if:', self.jobs['downloads'].split('    steps:', 1)[0])
         self.assertEqual(self.dependencies('publish'), {'downloads'})
 
     def test_application_pipeline_requires_checked_website(self):
@@ -69,19 +55,19 @@ class WorkflowGateTest(unittest.TestCase):
         header = self.jobs['pages'].split('    steps:', 1)[0]
         self.assertIn("github.repository == 'barrulus/rummage'", header)
         self.assertIn("github.ref == 'refs/heads/main'", header)
-        self.assertIn('inputs.tumbleweed_only != true', header)
+        self.assertIn("github.event_name == 'push'", header)
         self.assertNotIn('always()', header)
         self.assertNotIn('!cancelled()', header)
         self.assertFalse((ROOT / '.github/workflows/site.yml').exists())
 
 
 class WorkflowTriggerTest(unittest.TestCase):
-    def test_all_workflows_are_manual_except_main_pushes(self):
+    def test_package_builds_run_only_on_main_pushes(self):
         for path in (ROOT / '.github/workflows').glob('*.yml'):
             with self.subTest(workflow=path.name):
                 triggers = path.read_text().split('\non:\n', 1)[1].split('\npermissions:', 1)[0]
                 events = set(re.findall(r'^  (\w+):', triggers, re.M))
-                self.assertEqual(events, {'push', 'workflow_dispatch'})
+                self.assertEqual(events, {'push'} if path.name == 'ci.yml' else {'push', 'workflow_dispatch'})
                 push = triggers.split('  push:\n', 1)[1]
                 push = re.split(r'^  \w+:', push, maxsplit=1, flags=re.M)[0]
                 self.assertRegex(push, r'(?m)^    branches: \[main\]$')

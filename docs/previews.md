@@ -149,10 +149,15 @@ decoding includes UTF-8, UTF-16 with a byte-order mark, and a Windows-1252/Latin
 fallback. The caption identifies language, encoding, line endings and size/lines.
 
 Syntax colours cover C/C++, Rust, Python, JavaScript/TypeScript, Lua/Luau, shell,
-fish, CMake, Makefiles, JSON, TOML, YAML, INI/desktop/systemd files, ignore and
+fish, Nix, CMake, Makefiles, JSON, TOML, YAML, INI/desktop/systemd files, ignore and
 attributes files, Markdown and diffs. Detection uses MIME, filename/extension and
 shebang as appropriate. Markdown opens rendered in Quick Look; **M** or the **Source / Rendered** button switches
-between the page and highlighted source. Fenced code can use its own language. Minified files with long average lines are shown plain.
+between the page and highlighted source. Fenced code can use its own language.
+JavaScript/TypeScript (including JSX/TSX),
+Python, shell and Nix distinguish code inside interpolated strings from literal
+text, using the same lexical rules as source analysis. Unsupported syntax or a
+lexer limit leaves the affected line and the remainder of that code block plain.
+Minified files with long average lines are shown plain.
 
 Drag to select, double-click a word, triple-click a line, or Shift+click to extend.
 **Ctrl+A** selects the loaded text and **Ctrl+C** copies the text selection. With

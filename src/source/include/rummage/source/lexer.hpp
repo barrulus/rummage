@@ -1,12 +1,27 @@
 #pragma once
+#include <cstddef>
 #include <deque>
 #include <map>
+#include <memory>
+#include <string>
 #include <string_view>
 #include <vector>
 
-#include "rummage/platform/code_stats.hpp"
+#include "rummage/source/counts.hpp"
 
-namespace rummage::platform::source {
+namespace rummage::source {
+
+// Pure lexical analysis, shared by source statistics and isolated text previews.
+
+enum class Kind { code, string, comment, plain };
+
+// A partition of a physical UTF-8 line, in byte offsets. Plain regions (e.g. JSX
+// text) must not be interpreted as code by a presentation layer.
+struct Span {
+    std::size_t start, length;
+    Kind kind;
+    bool operator==(const Span&) const = default;
+};
 enum class Syntax {
     c,
     cpp,
@@ -123,21 +138,27 @@ struct Lexer {
     bool js_first{true}, jsx{false};
     JsKind js_function{JsKind::ambiguous}, js_brace{JsKind::ambiguous};
     bool js_pending_function{false}, js_pending_class{false};
-    CodeCounts javascript_line(std::string_view text);
+    Counts javascript_line(std::string_view text, std::vector<Span>* spans);
     int yaml_indent{-1};
     std::deque<HereDoc> heredocs;
-    CodeCounts line(std::string_view text);
+    // Without spans, counting does not allocate token storage. With spans, replace
+    // the output with a complete partition, or leave it empty when unsupported or
+    // limited. State persists across physical lines; no text is retained.
+    Counts line(std::string_view text, std::vector<Span>* spans = nullptr);
+
+private:
+    Counts scan_line(std::string_view text, std::vector<Span>* spans);
 };
 
 struct FileLexer {
     explicit FileLexer(const Language* language, std::string_view filename = {});
     Lexer parent;
     std::unique_ptr<Lexer> child;
-    std::map<std::string, CodeCounts> counts;  // Empty key: parent-owned lines.
+    std::map<std::string, Counts> counts;  // Empty key: parent-owned lines.
     char fence{0};
     std::size_t fence_length{0};
     std::string html_tag;
     bool unsupported{false};
     void line(std::string_view text);
 };
-}  // namespace rummage::platform::source
+}  // namespace rummage::source
