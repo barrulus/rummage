@@ -74,6 +74,16 @@ class WorkflowGateTest(unittest.TestCase):
         self.assertNotIn('!cancelled()', header)
         self.assertFalse((ROOT / '.github/workflows/site.yml').exists())
 
+    def test_manual_status_reporting_runs_even_when_a_required_job_fails(self):
+        self.assertTrue({'reuse', 'website', 'tests', 'nix', 'native'} <= self.dependencies('report'))
+        header = self.jobs['report'].split('    steps:', 1)[0]
+        self.assertIn("if: always() && github.event_name == 'workflow_dispatch'", header)
+        self.assertIn("github.ref != 'refs/heads/main'", header)
+        self.assertIn('statuses: write', header)
+        self.assertIn('python3 scripts/ci/report-status.py', self.jobs['report'])
+        self.assertIn('python3 scripts/ci/report-status.py --pending', self.jobs['reuse'])
+        self.assertIn('reuse', self.dependencies('tests'))
+
 
 class WorkflowTriggerTest(unittest.TestCase):
     def test_all_workflows_are_manual_except_main_pushes(self):

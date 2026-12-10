@@ -11,6 +11,13 @@ exposes aarch64 packages, but this workflow does not claim to build or run them.
 Fedora 45, Arch Linux and openSUSE Tumbleweed are also built as native packages. Void Linux, older Debian/Ubuntu
 releases, other RPM distributions and signed/stable releases are outside the validated scope.
 
+Manual branch runs also publish commit statuses for the required jobs. GitHub does
+not count `workflow_dispatch` job checks toward PR protection directly. The run
+marks these statuses pending before tests start, then the reporting job publishes
+the actual results for the tested commit, including failures and missing or skipped
+jobs. A Tumbleweed-only run cannot satisfy the full package gate. Wait for
+**Report manual validation to pull requests** to finish before merging.
+
 All package jobs wait for the **Tests and lint** job to pass. This includes manual
 Tumbleweed-only runs. A test or lint failure skips Nix and every native package
 build. After the gate passes, package jobs run in parallel and retain their separate
@@ -424,7 +431,9 @@ python3 scripts/ci/noctalia-template.py --dir ../community-templates
 
 GitHub Actions must be enabled on the fork. Build and preparation jobs use read-only repository
 permissions, pinned action commits, and only `push` (restricted to `main`) and
-`workflow_dispatch` triggers. Only the
+`workflow_dispatch` triggers. The reuse lookup and final status reporting jobs also
+have `statuses: write` to report manual branch validation through the built-in
+GitHub token. Only the
 publication job has `contents: write`, using the built-in GitHub token; no extra secret is
 needed for GitHub release publication. Cachix uploads separately require `CACHIX_AUTH_TOKEN`
 as described above. The publication job runs exclusively on pushes to `main` or manual runs targeting `main`, after all
@@ -434,6 +443,7 @@ and download of that run's artifacts.
 
 After a successful run, configure a branch ruleset for `main` requiring these checks:
 
+- `Build and check website`
 - `Tests and lint`
 - `Nix packages and installed checks`
 - `Debian 13 package and clean install`

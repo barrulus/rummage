@@ -42,8 +42,10 @@ coverage. SVG changes follow the existing
   verify native packages. See [preflight](contributing/ci-packaging.md#local-preflight).
 - CI runs automatically on pushes/merges to `main`; PRs do not trigger it. Before merging,
   dispatch the workflow manually for the branch and require the test gate and every
-  package job to pass on the current PR revision;
-  update/retest against current `main` when concurrent changes affect dependencies
+  package job to pass on the current PR revision.
+  The final reporting job publishes commit statuses so those manual results satisfy
+  PR protection (manual workflow job checks alone do not count).
+  Update/retest against current `main` when concurrent changes affect dependencies
   or packaging. Do not merge a known failing check as an unrelated failure.
 - State the problem and resulting user-visible behavior.
 - Explain relevant tradeoffs, dependency changes and compatibility effects.
