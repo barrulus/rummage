@@ -105,12 +105,3 @@ class InstrumentationTest(unittest.TestCase):
             self.assertIn("values: false", stderr.getvalue())
             self.assertIn("Status: FAILURE!", stderr.getvalue())
             self.assertLess(len(stderr.getvalue().splitlines()), 110)
-
-    def test_remote_instrumentation_is_an_explicit_manual_option(self):
-        workflow = (module.ROOT / ".github/workflows/ci.yml").read_text()
-        self.assertIn("profile: [asan, tsan, fuzz]", workflow)
-        self.assertIn("needs: [reuse, website]", workflow)
-        job = workflow.split("  instrumentation:\n", 1)[1].split("  tests:\n", 1)[0]
-        self.assertIn("if: github.event_name == 'workflow_dispatch' && inputs.instrumentation == true", job)
-        self.assertIn("if: always()", job)
-        self.assertNotIn("continue-on-error", job)

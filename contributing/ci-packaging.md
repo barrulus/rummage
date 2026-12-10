@@ -2,24 +2,16 @@
 
 [Documentation](../docs/README.md) · [Installation](../docs/install.md) · [Development](development.md)
 
-The fork's [workflow](../.github/workflows/ci.yml) runs automatically only on pushes
-to `main`, including merges into `main`. Opening or updating a pull request does not
-start CI. To validate a branch before merging, use **Actions → Build, test and package
-→ Run workflow** and select the branch, or run `gh workflow run ci.yml --ref BRANCH`.
-Manual dispatch is available for every branch. It currently validates **x86_64 Linux with glibc**. The flake still
+The fork's [workflow](../.github/workflows/ci.yml) builds, tests and packages
+**automatically after every push or merge to `main`**. PRs and feature branches do
+not start package CI. There is no manual dispatch or pre-merge package-build gate;
+run local preflight checks before merging and inspect the automatic main run afterward.
+The workflow currently validates **x86_64 Linux with glibc**. The flake still
 exposes aarch64 packages, but this workflow does not claim to build or run them. Debian 13,
 Fedora 45, Arch Linux and openSUSE Tumbleweed are also built as native packages. Void Linux, older Debian/Ubuntu
 releases, other RPM distributions and signed/stable releases are outside the validated scope.
 
-Manual branch runs also publish commit statuses for the required jobs. GitHub does
-not count `workflow_dispatch` job checks toward PR protection directly. The run
-marks these statuses pending before tests start, then the reporting job publishes
-the actual results for the tested commit, including failures and missing or skipped
-jobs. A Tumbleweed-only run cannot satisfy the full package gate. Wait for
-**Report manual validation to pull requests** to finish before merging.
-
-All package jobs wait for the **Tests and lint** job to pass. This includes manual
-Tumbleweed-only runs. A test or lint failure skips Nix and every native package
+All package jobs wait for the **Tests and lint** job to pass. A test or lint failure skips Nix and every native package
 build. After the gate passes, package jobs run in parallel and retain their separate
 installation and smoke checks.
 
@@ -139,22 +131,16 @@ use the `development` tag for a validated snapshot.
 
 Runs in other forks receive no Cachix token from this repository. They restore and
 save the Nix store using GitHub's branch-scoped cache, including after a test failure,
-so later manual runs on that branch can reuse
-completed work. Cache keys group matching architecture, `flake.lock` and Nix recipes;
+so later main runs can reuse completed work. Cache keys group matching architecture, `flake.lock` and Nix recipes;
 Nix still rebuilds outputs whose inputs changed. GitHub cache eviction can cause a
 cold build. Cancelling a run may interrupt cache saving.
 
-Successful manual branch runs retain the test result separately and all outputs of the four
-installable variants and three checks as binary-cache artifacts for 14 days.
-The test gate restores only the small test-result artifact on an identical-tree
-merge; it does not download the full package closure. On an identical-tree merge, main
-imports roots evaluated from its own flake, runs the usual Nix preflight (which can
-reuse those successful derivations), and explicitly publishes imported outputs to
-Cachix. Bundled preview helpers, the photo output and the custom PDFium runtime closure are included.
-The test derivation alone would not provide the ordinary installable packages.
+The test gate retains its result as a binary-cache artifact for 14 days so the
+Nix package job can reuse it within the same run. Bundled preview helpers, the
+photo output and the custom PDFium runtime closure are included in the package builds.
 
 Local preflight never uploads. Only x86_64-linux is populated by this workflow.
-See [user setup](../docs/install.md#binary-cache) and [merge reuse](#reuse-at-merge).
+See [user setup](../docs/install.md#binary-cache).
 
 To run just one check locally:
 
@@ -352,7 +338,7 @@ same source commit and checksum. It selects only the main installable packages, 
 the Debian source package, and adds the source archive, `source.json` and `SHA256SUMS`.
 Release download links and the installation-guide link are copied from the marked README
 section, so they stay in sync. Keep both development-downloads marker comments intact.
-Preparation runs on manually selected branches too; the prepared bundle is available as a workflow artifact.
+The prepared bundle is also available as a workflow artifact.
 
 On trusted `main` runs, the publication job creates or updates **Latest development build**.
 It replaces the assets, moves the `development` tag to the validated main commit, and updates the
@@ -361,7 +347,7 @@ latest stable release. Nix uses the same moving tag as its source reference; the
 job uploads binary closures separately to Cachix. No README commits are needed for subsequent builds.
 
 Main runs are serialized without automatic cancellation, preventing overlapping publication.
-Non-main manual runs cancel superseded runs on the same branch. Rerunning an older successful main workflow cannot
+Rerunning an older successful main workflow cannot
 roll downloads back to an ancestor of the already-published commit; divergent history fails
 for maintainer review. Failed build/check/preparation jobs leave the existing
 downloads untouched. Asset replacement uses separate GitHub API calls, not an atomic swap:
@@ -372,35 +358,6 @@ mutable; repositories enforcing immutable releases need a different publishing s
 Release assets stay available until replaced or removed, independently of the 14-day CI
 artifact retention. They are unsigned snapshots and must not be presented as stable releases,
 an official distribution repository, or packages for untested distributions such as Leap or Ubuntu.
-
-### Reuse at merge
-
-A push to `main` first looks for a successful manual branch run of this workflow
-whose tested checkout has the **same complete Git tree** as main. Commit IDs may
-differ after a merge or squash. The lookup verifies that the tested commit is the
-manual run's head, the test gate, all five package jobs and download preparation
-passed, and the test-result, prepared-download and Nix-closure artifacts remain
-available. It searches the latest 30 successful manual runs, excluding main runs.
-Lookup errors, expired/missing artifacts or a different tree fall back to the
-normal build matrix.
-
-When a match exists, native build jobs are skipped and their already validated
-packages are promoted. The Nix job imports the matching closure and resolves the
-usual checks/packages without recompiling matching derivations. Download checksums
-and tree equality are verified again before promotion. A corrupt or disappearing
-artifact fails promotion rather than publishing unchecked files. No artifact scripts are executed, and runs in forks never receive this repository’s
-release or Cachix write credentials.
-
-Package bytes, embedded versions, source archives and their original timestamps stay
-unchanged. `source.json` retains the original tested `commit` and adds `published_commit`
-for the main/tag target plus the common `tree`. Release notes retain the original
-successful build link and explain the promotion. This records what was actually built
-instead of relabelling binaries as a new compilation.
-
-Manual dispatch deliberately bypasses artifact promotion for a fresh matrix run
-(ordinary Nix substitution still applies). Changes to workflow files or any other
-tracked source prevent reuse unless that exact tree has passed. Runs created before
-Nix closure artifacts were introduced need one normal main build.
 
 ## Noctalia community template
 
@@ -429,27 +386,17 @@ python3 scripts/ci/noctalia-template.py --dir ../community-templates
 
 ## GitHub setup and scope
 
-GitHub Actions must be enabled on the fork. Build and preparation jobs use read-only repository
-permissions, pinned action commits, and only `push` (restricted to `main`) and
-`workflow_dispatch` triggers. The reuse lookup and final status reporting jobs also
-have `statuses: write` to report manual branch validation through the built-in
-GitHub token. Only the
-publication job has `contents: write`, using the built-in GitHub token; no extra secret is
-needed for GitHub release publication. Cachix uploads separately require `CACHIX_AUTH_TOKEN`
-as described above. The publication job runs exclusively on pushes to `main` or manual runs targeting `main`, after all
-test gate, five package jobs and download preparation pass, either in this run or in the verified
-identical-tree manual branch run. It never commits to a branch. `actions: read` permits lookup
-and download of that run's artifacts.
+GitHub Actions must be enabled on the fork. The package workflow has only a
+`push` trigger restricted to `main`. Build and preparation jobs use read-only
+repository permissions and pinned action commits. Only the publication job has
+`contents: write`, using the built-in GitHub token; no extra secret is needed for
+GitHub release publication. Cachix uploads separately require `CACHIX_AUTH_TOKEN`
+as described above. Publication runs after the test gate, five package jobs and
+download preparation pass. It never commits to a branch.
 
-After a successful run, configure a branch ruleset for `main` requiring these checks:
-
-- `Build and check website`
-- `Tests and lint`
-- `Nix packages and installed checks`
-- `Debian 13 package and clean install`
-- `Fedora 45 package and clean install`
-- `Arch Linux package and clean install`
-- `openSUSE Tumbleweed package and clean install`
+Do not require the package workflow's checks in `main` branch protection: they
+run after merging, so requiring them before merging would block every PR.
+Review and conversation-resolution requirements can remain enabled independently.
 
 Package artifacts are retained for 14 days. Neither a passing container check nor a headless
 window proves integration with every compositor, GPU, removable drive, or desktop portal
@@ -495,7 +442,7 @@ size of `libpdfium.so`.
 
 ## Sanitizer and fuzz gate
 
-Run sanitizer and fuzz checks locally before starting remote CI. The local runner
+Run sanitizer and fuzz checks locally before merging. The local runner
 retains the pinned Clang toolchain, optional preview libraries, fonts and software
 renderer through a Nix profile, and reuses incremental builds for each checkout
 and sanitizer profile:
@@ -523,12 +470,10 @@ output directory, for example
 `nix develop .#instrumentation --command python3 scripts/ci/instrumentation.py asan /tmp/new-report --build-dir /path/to/asan-build`.
 It refuses builds owned by another checkout or profile, existing unowned build
 directories, and concurrent use of the same build. Without `--build-dir`, it
-continues to make a fresh build inside the new report directory, as remote CI does.
+continues to make a fresh build inside the new report directory.
 
-Remote sanitizer/fuzz jobs are opt-in through the manual workflow's
-`instrumentation` input; ordinary main pushes do not run them. When requested,
-all three profiles must pass before development downloads can be published.
-The same locked development shell and check runner are used locally and remotely.
+Sanitizer and fuzz profiles run locally; the automatic main workflow runs the
+ordinary test and package matrix.
 
 ASan/UBSan builds and checks the base, FFmpeg and PDFium helper integrations.
 The shared libraries supplied by Nix are not themselves rebuilt with sanitizers.

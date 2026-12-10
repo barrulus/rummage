@@ -117,16 +117,15 @@ elsewhere and referenced with an HTTPS URL.
 
 The existing **Build, test and package** workflow (`.github/workflows/ci.yml`)
 now builds and checks the website before application tests and packaging. It runs
-automatically on `main` pushes and can be dispatched manually on a branch. A
-feature-branch push does not start a second build. There is no separate Website
+automatically only on `main` pushes, including merges. Feature branches and PRs
+do not start builds, and no manual dispatch is required. There is no separate Website
 workflow or generated `gh-pages` branch.
 
 Pages deployment runs only on `main` in `barrulus/rummage`, after the website
 checks succeed. It is independent of application tests and packaging within the
 same workflow, so an application failure cannot block a valid website update.
 Application releases still require their full test and packaging gates.
-Branch validation builds the site without publishing it. The Tumbleweed-only
-manual mode does not publish downloads or deploy Pages.
+Use `bash scripts/ci/website.sh` to validate a branch locally before merging.
 
 One-time repository and domain setup:
 
