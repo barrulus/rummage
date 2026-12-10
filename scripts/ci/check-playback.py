@@ -125,10 +125,22 @@ def check_video(helper, path, codecs, available):
             print(f'playback: {path.name}: unavailable {missing}; bounded unsupported reply', flush=True)
             return
         assert result[0] < 2, (path.name, result[:6])
-        assert result[2:4] == ((48, 96) if path.name == 'rotated.mp4' else (96, 48))
+        dimensions = {'rotated.mp4': (48, 96), 'unaligned.mp4': (968, 522)}
+        assert result[2:4] == dimensions.get(path.name, (96, 48))
         if path.name == 'metadata.mp4':
             assert result[5] == 1 and result[4] > 0
         assert decoder.step(100, True)[0] < 2, path.name
+        if path.name == 'unaligned.mp4':
+            for position in range(150, 451, 50):
+                result = decoder.step(position)
+                assert result[0] < 2, (path.name, position, result[:6])
+                pixels = result[6]
+                assert all(value > 220 for value in pixels[0::4])
+                assert all(value < 30 for value in pixels[1::4])
+                assert all(value < 30 for value in pixels[2::4])
+                assert all(value == 255 for value in pixels[3::4])
+            assert result[0] == 1
+            assert decoder.step(0, True)[0] == 0
         if path.name == 'fade.mp4':
             assert result[6][0] < 12  # buffered future frames cannot replace time zero
             assert decoder.step(2000, True)[6][0] > 220
@@ -169,7 +181,7 @@ def check(helper, fixtures=None):
         for name, codecs in [('red.mp4', ['h264']), ('red-hevc.mp4', ['hevc']),
                              ('red-vp9.webm', ['vp9']), ('red-av1.mkv', ['av1']),
                              ('metadata.mp4', ['h264', 'aac']), ('rotated.mp4', ['h264']),
-                             ('fade.mp4', ['h264'])]:
+                             ('fade.mp4', ['h264']), ('unaligned.mp4', ['h264'])]:
             check_video(helper, Path(fixtures) / name, codecs, available)
     print('playback: sandbox PCM, EOF, seek, damaged/external input and optional AV fixtures passed')
 

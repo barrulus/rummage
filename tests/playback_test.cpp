@@ -72,6 +72,31 @@ TEST_CASE("playback: volume clamps and absent audio output keeps video running")
     REQUIRE(until([&] { return value.snapshot().ended; }));
 }
 
+TEST_CASE("playback: unaligned screen capture dimensions survive playback and seeking") {
+    Playback value{data / "unaligned.mp4", helpers()};
+    REQUIRE(until([&] { return !value.snapshot().loading; }));
+    REQUIRE(value.snapshot().error.empty());
+    REQUIRE(value.snapshot().image);
+    CHECK(value.snapshot().image->width == 968);
+    CHECK(value.snapshot().image->height == 522);
+    value.pause(false);
+    REQUIRE(until([&] { return value.snapshot().ended || value.snapshot().failed; }));
+    REQUIRE_FALSE(value.snapshot().failed);
+    REQUIRE(until([&] { return value.snapshot().paused; }));
+    value.seek(100);
+    REQUIRE(until([&] { return !value.snapshot().loading; }));
+    REQUIRE(value.snapshot().error.empty());
+    const auto image = value.snapshot().image;
+    REQUIRE(image);
+    REQUIRE(image->rgba.size() == 968 * 522 * 4);
+    for (std::size_t offset = 0; offset < image->rgba.size(); offset += 4) {
+        REQUIRE(image->rgba[offset] > 220);
+        REQUIRE(image->rgba[offset + 1] < 30);
+        REQUIRE(image->rgba[offset + 2] < 30);
+        REQUIRE(image->rgba[offset + 3] == 255);
+    }
+}
+
 TEST_CASE("playback: missing and damaged input or missing backend fail gracefully") {
     rummage::test::TempDir temporary;
     for (const auto& path :
