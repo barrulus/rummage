@@ -24,6 +24,7 @@ programs enable particular features:
 | A terminal emulator or `xdg-terminal-exec` | F4 and terminal desktop applications |
 | `fzf`, `find`, `zoxide` | Optional [shell navigation workflows](terminal.md#navigate-with-fzf-or-zoxide) |
 | unrar, 7zz/7z, File Roller, unzip, gzip or tar | Archive extraction, depending on format |
+| mat2 and its format dependencies | [Create metadata-cleaned copies](actions.md#create-a-metadata-cleaned-copy) |
 | Programs named in your custom actions | Those actions only |
 
 FFmpeg libraries are used only by the isolated media helper bundled with the package. The

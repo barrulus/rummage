@@ -5,6 +5,7 @@ add_library(rummage_platform
     src/source_scan.cpp
     src/program.cpp
     src/action_handoff.cpp
+    src/metadata_cleaner.cpp
     src/archives.cpp
     src/about.cpp
     src/applications.cpp

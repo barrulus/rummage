@@ -2,6 +2,41 @@
 
 [Documentation](README.md) · [Configuration](configuration.md) · [File operations](file-operations.md)
 
+## Create a metadata-cleaned copy
+
+Select one file and choose **Create metadata-cleaned copy…** in its context menu
+or the command palette. Install `mat2` and its format dependencies first; the menu
+item is dimmed when `mat2` is not on Rummage's `PATH`.
+
+After confirmation, Rummage runs mat2 on a private snapshot in the same folder.
+The original is kept. A successful result appears beside it as `photo.cleaned.jpg`,
+or `photo.cleaned-1.jpg` and so on if a copy already exists. Existing files and
+links are never replaced. The new file is readable and writable only by its owner.
+Rummage reports the resulting path and sends a completion notification.
+
+Cleaning can change image quality or make PDF text unselectable. Review the copy
+before uploading it. This removes metadata supported by mat2; it does not scan for
+or redact personal information visible in the content, or guarantee anonymity.
+Rummage does not use a metadata scan to decide whether cleaning is necessary.
+
+Version 1 handles one regular file at a time and requires a writable source folder
+with space for the snapshot and result. For symbolic links, open the target's
+folder first. Unsupported formats, missing format dependencies and cleaning
+failures report an error without publishing a copy. Archive-style files use mat2's
+`abort` policy for unknown members. Cleaning runs in the background, with a
+30-minute processing limit; closing the Rummage window cancels its active job.
+Normal completion, failure and cancellation remove the private working directory;
+a crash or forced termination may leave a hidden `.rummage-clean-*` directory.
+
+The action is unavailable in file pickers, archives and Trash. Picker handoff of
+temporary cleaned files and recursive folder cleaning are not included. To hide it:
+
+```toml
+[[actions]]
+id = "clean_metadata"
+enabled = false
+```
+
 ## Define an action
 
 Add `[[actions]]` tables to `~/.config/rummage/config.toml`. Actions appear in the context

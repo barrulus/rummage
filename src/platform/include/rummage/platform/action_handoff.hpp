@@ -51,6 +51,7 @@ private:
     void launch(const core::Action& action, const core::ActionContext& context,
                 const std::filesystem::path& destination = {}, bool archive = false);
     void run_archive(const core::Action& action, const core::ActionContext& context);
+    void clean_metadata(const core::ActionContext& context);
     void choose_destination(const std::filesystem::path& initial, DirectoryChosen chosen);
     void extract(const core::ActionTarget& target, const ArchiveBackend& backend,
                  const std::filesystem::path& destination);
@@ -65,6 +66,9 @@ private:
     Launcher launcher_;
     core::EventLoop& loop_;
     std::unique_ptr<core::WorkerPool> archive_workers_;
+    std::unique_ptr<core::WorkerPool> metadata_workers_;
+    core::CancelToken metadata_cancel_;
+    bool metadata_running_{};
     Environment environment_;
     Report report_;
     Activate activate_;

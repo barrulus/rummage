@@ -3,14 +3,20 @@
 #include <algorithm>
 #include <chrono>
 #include <fstream>
+#include <future>
 #include <iterator>
 #include <string>
+#include <sys/stat.h>
+#include <thread>
 #include <vector>
 
 #include <doctest/doctest.h>
 
 #include "rummage/core/config.hpp"
+#include "rummage/formats/image/load.hpp"
+#include "rummage/picture/png.hpp"
 #include "rummage/platform/action_handoff.hpp"
+#include "rummage/platform/metadata_cleaner.hpp"
 #include "temp_dir.hpp"
 
 using namespace std::chrono_literals;
@@ -69,7 +75,7 @@ TEST_CASE("actions: copy name requires targets and remains available in Trash") 
 
 TEST_CASE("actions: bundled extraction requires only supported archive types") {
     const auto actions = action_registry();
-    REQUIRE(actions.size() == 4);
+    REQUIRE(actions.size() == 5);
     ActionContext context{.directory = "/tmp", .targets = {{"/tmp/a.zip", "application/zip"}}};
     CHECK(action_matches(actions[2], context));
     CHECK(actions[2].kind == Action::Kind::extract_here);
@@ -600,4 +606,226 @@ TEST_CASE("actions: single path chooser refuses multi-selection before launching
     handoff.choose_path(request, [&](auto path) { cancelled = !path; });
     CHECK_FALSE(launched);
     CHECK(cancelled);
+}
+
+TEST_CASE("metadata: action requires one file and mat2") {
+    const auto actions = action_registry();
+    const auto action = std::ranges::find(actions, "clean_metadata", &Action::id);
+    REQUIRE(action != actions.end());
+    ActionContext context{.directory = "/tmp", .targets = {{"/tmp/a.jpg", "image/jpeg"}}};
+    CHECK(action_matches(*action, context));
+    context.targets.push_back({"/tmp/b.jpg", "image/jpeg"});
+    CHECK_FALSE(action_matches(*action, context));
+    context.targets = {{"/tmp/folder", "inode/directory"}};
+    CHECK_FALSE(action_matches(*action, context));
+    context.targets = {{"/tmp/a.jpg", "image/jpeg"}};
+    context.trash = true;
+    CHECK_FALSE(action_matches(*action, context));
+    const auto config = rummage::core::parse_config(
+        "[[actions]]\nid='clean_metadata'\nenabled=false", "metadata.toml");
+    REQUIRE(config.problems.empty());
+    CHECK_FALSE(action_registry(config.config.actions).back().enabled);
+    rummage::test::TempDir dir;
+    rummage::core::EventLoop loop;
+    auto environment = rummage::platform::Environment::from_environment();
+    environment.path = dir.path.string();
+    std::string error;
+    rummage::platform::ActionHandoff handoff{loop, environment,
+                                             [&](std::string message, bool failed) {
+                                                 CHECK(failed);
+                                                 error = std::move(message);
+                                             }};
+    context.trash = false;
+    CHECK_FALSE(handoff.available(*action, context));
+    handoff.run(*action, context);
+    CHECK(error.find("Install mat2") != std::string::npos);
+}
+
+namespace {
+std::filesystem::path metadata_tool(const rummage::test::TempDir& dir, std::string_view body) {
+    const auto shell = rummage::platform::find_program(
+        "sh", rummage::platform::Environment::from_environment().path);
+    REQUIRE(shell);
+    const auto program = dir.write("mat2", "#!" + shell->string() + "\n" + std::string{body});
+    REQUIRE(chmod(program.c_str(), 0700) == 0);
+    return program;
+}
+
+std::string metadata_read(const std::filesystem::path& file) {
+    std::ifstream in{file};
+    return {std::istreambuf_iterator<char>{in}, {}};
+}
+
+bool metadata_staging_exists(const std::filesystem::path& directory) {
+    for (const auto& entry : std::filesystem::directory_iterator{directory})
+        if (entry.path().filename().string().starts_with(".rummage-clean-"))
+            return true;
+    return false;
+}
+}  // namespace
+
+TEST_CASE("metadata: private snapshot publishes without overwriting originals or copies") {
+    rummage::test::TempDir dir;
+    const auto source = dir.write("-photo $(touch bad);'\n.jpg", "original metadata");
+    const auto existing = dir.write("-photo $(touch bad);'\n.cleaned.jpg", "existing");
+    const auto link = dir.path / "-photo $(touch bad);'\n.cleaned-1.jpg";
+    std::filesystem::create_symlink(source, link);
+    const auto tool = metadata_tool(dir, R"(
+[ "$1" = --unknown-members ] && [ "$2" = abort ] && [ "$3" = -- ] || exit 9
+printf changed > "$4"
+printf cleaned > "${4%/*}/input.cleaned.jpg"
+)");
+    const auto result = rummage::platform::create_metadata_copy(source, tool, {});
+    REQUIRE(result.error.empty());
+    CHECK(result.path == dir.path / "-photo $(touch bad);'\n.cleaned-2.jpg");
+    CHECK(metadata_read(result.path) == "cleaned");
+    CHECK(metadata_read(source) == "original metadata");
+    CHECK(metadata_read(existing) == "existing");
+    CHECK(std::filesystem::is_symlink(link));
+    CHECK_FALSE(metadata_staging_exists(dir.path));
+    struct stat info{};
+    REQUIRE(stat(result.path.c_str(), &info) == 0);
+    CHECK((info.st_mode & 0777) == 0600);
+}
+
+TEST_CASE("metadata: failures never publish partial output") {
+    rummage::test::TempDir dir;
+    auto source = dir.write("photo.jpg", "original metadata");
+    std::string body = "printf partial > \"${4%/*}/input.cleaned.jpg\"; exit 1\n";
+    SUBCASE("partial output and failure") {}
+    SUBCASE("success without output") { body = "exit 0\n"; }
+    SUBCASE("empty output") { body = ": > \"${4%/*}/input.cleaned.jpg\"\n"; }
+    SUBCASE("unsupported format") { body = "printf 'Unsupported format'; exit 1\n"; }
+    SUBCASE("directory") { source = dir.path; }
+    SUBCASE("symlink") {
+        std::filesystem::create_symlink(source, dir.path / "link.jpg");
+        source = dir.path / "link.jpg";
+    }
+    SUBCASE("fifo") {
+        source = dir.path / "pipe.jpg";
+        REQUIRE(mkfifo(source.c_str(), 0600) == 0);
+    }
+    const auto result =
+        rummage::platform::create_metadata_copy(source, metadata_tool(dir, body), {});
+    CHECK_FALSE(result.error.empty());
+    CHECK(result.path.empty());
+    CHECK(metadata_read(dir.path / "photo.jpg") == "original metadata");
+    CHECK_FALSE(std::filesystem::exists(dir.path / "photo.cleaned.jpg"));
+    CHECK_FALSE(metadata_staging_exists(dir.path));
+}
+
+TEST_CASE("metadata: cancellation terminates the cleaner and removes staging") {
+    rummage::test::TempDir dir;
+    const auto source = dir.write("photo.jpg", "original metadata");
+    const auto tool = metadata_tool(dir, ": > \"$4.started\"\nwhile :; do :; done\n");
+    rummage::core::CancelToken token;
+    auto future = std::async(std::launch::async, [&] {
+        return rummage::platform::create_metadata_copy(source, tool, token);
+    });
+    bool started = false;
+    for (unsigned i = 0; i < 200 && !started; ++i) {
+        for (const auto& entry : std::filesystem::directory_iterator{dir.path})
+            if (entry.is_directory() && std::filesystem::exists(entry.path() / "input.jpg.started"))
+                started = true;
+        if (!started)
+            std::this_thread::sleep_for(5ms);
+    }
+    token.cancel();
+    CHECK(started);
+    CHECK(future.wait_for(2s) == std::future_status::ready);
+    const auto result = future.get();
+    CHECK_FALSE(result.error.empty());
+    CHECK_FALSE(metadata_staging_exists(dir.path));
+    CHECK(metadata_read(source) == "original metadata");
+}
+
+TEST_CASE("metadata: compound tar suffixes survive cleaning") {
+    rummage::test::TempDir dir;
+    const auto source = dir.write("bundle.tar.gz", "archive");
+    const auto tool = metadata_tool(dir, "printf cleaned > \"${4%/*}/input.cleaned.tar.gz\"\n");
+    const auto result = rummage::platform::create_metadata_copy(source, tool, {});
+    REQUIRE(result.error.empty());
+    CHECK(result.path.filename() == "bundle.cleaned.tar.gz");
+}
+
+TEST_CASE("metadata: real mat2 removes PNG text" *
+          doctest::skip(std::getenv("RUMMAGE_TEST_MAT2") == nullptr)) {
+    rummage::test::TempDir dir;
+    const rummage::picture::Image image{2, 2, std::vector<std::uint8_t>(16, 255)};
+    const auto png = rummage::picture::encode_png(image, {{"Author", "Rummage privacy test"}});
+    REQUIRE_FALSE(png.empty());
+    const std::string original{png.begin(), png.end()};
+    const auto source = dir.write("photo.png", original);
+    const auto result =
+        rummage::platform::create_metadata_copy(source, std::getenv("RUMMAGE_TEST_MAT2"), {});
+    INFO(result.error);
+    REQUIRE(result.error.empty());
+    const auto cleaned = metadata_read(result.path);
+    CHECK(cleaned.starts_with("\x89PNG\r\n\x1a\n"));
+    CHECK(cleaned.find("Rummage privacy test") == std::string::npos);
+    const auto decoded = rummage::formats::image::load({.path = result.path});
+    REQUIRE(decoded.failure == rummage::picture::Failure::none);
+    CHECK(decoded.image.width == 2);
+    CHECK(decoded.image.height == 2);
+    CHECK(metadata_read(source) == original);
+    CHECK_FALSE(metadata_staging_exists(dir.path));
+}
+
+TEST_CASE("metadata: handoff reports completion and cancels when its window closes") {
+    rummage::test::TempDir dir;
+    const auto source = dir.write("photo.jpg", "original metadata");
+    bool close_while_running = false;
+    SUBCASE("completion") {}
+    SUBCASE("window closes") { close_while_running = true; }
+    metadata_tool(dir, close_while_running ? ": > \"$4.started\"\nwhile :; do :; done\n"
+                                           : "printf cleaned > \"${4%/*}/input.cleaned.jpg\"\n");
+    auto environment = rummage::platform::Environment::from_environment();
+    environment.path = dir.path.string();
+    rummage::core::EventLoop loop;
+    unsigned reports = 0;
+    unsigned notifications = 0;
+    bool completed = false;
+    auto handoff = std::make_unique<rummage::platform::ActionHandoff>(
+        loop, environment,
+        [&](std::string message, bool error) {
+            CHECK_FALSE(error);
+            ++reports;
+            if (message.starts_with("Created metadata-cleaned copy:")) {
+                completed = true;
+                loop.quit(0);
+            }
+        },
+        rummage::platform::ActionHandoff::Activate{},
+        rummage::platform::ActionHandoff::ChooseDirectory{},
+        rummage::platform::ActionHandoff::ChooseDestination{},
+        [&](const std::string&, const std::string&, bool error) {
+            CHECK_FALSE(error);
+            ++notifications;
+        });
+    const auto action = action_registry().back();
+    handoff->run(action, {.directory = dir.path, .targets = {{source, "image/jpeg"}}});
+    CHECK(reports == 1);
+    bool closed = false;
+    if (close_while_running) {
+        loop.add_timer(5ms, 5ms, [&] {
+            for (const auto& entry : std::filesystem::directory_iterator{dir.path}) {
+                if (entry.is_directory() &&
+                    std::filesystem::exists(entry.path() / "input.jpg.started")) {
+                    handoff.reset();
+                    closed = true;
+                    loop.quit(0);
+                    break;
+                }
+            }
+        });
+    }
+    loop.add_timer(5s, 0ms, [&] { loop.quit(1); });
+    CHECK(loop.run() == 0);
+    CHECK(completed == !close_while_running);
+    CHECK(closed == close_while_running);
+    CHECK(notifications == (close_while_running ? 0 : 1));
+    CHECK(reports == (close_while_running ? 1 : 2));
+    CHECK(metadata_read(source) == "original metadata");
+    CHECK(std::filesystem::exists(dir.path / "photo.cleaned.jpg") == !close_while_running);
+    CHECK_FALSE(metadata_staging_exists(dir.path));
 }

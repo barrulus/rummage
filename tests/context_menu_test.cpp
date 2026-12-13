@@ -2505,3 +2505,42 @@ TEST_CASE("properties: multiple items stage annotations and permissions together
         }
     }
 }
+
+TEST_CASE("metadata: confirmation captures the file and cancellation launches nothing") {
+    Fixture f;
+    std::vector<fs::path> launched;
+    f.browser.set_action_handoff(
+        [&](const auto&, const auto& context) { launched.push_back(context.targets.front().path); },
+        [](const auto&, const auto&) { return true; });
+    f.select({"a.txt"});
+    f.browser.open_menu(100, 100, true);
+    f.choose("action:clean_metadata");
+    REQUIRE(f.browser.confirm_dialog().is_open());
+    CHECK(f.browser.confirm_dialog().detail() == "a.txt");
+    if (const char* snapshot = std::getenv("RUMMAGE_METADATA_SNAPSHOT")) {
+        rummage::ui::Offscreen surface{640, 480};
+        rummage::ui::FontSystem fonts;
+        rummage::ui::Renderer renderer{fonts};
+        renderer.begin_frame(640, 480, 1, {});
+        f.browser.confirm_dialog().draw(renderer, {0, 0, 640, 480}, rummage::theme::Palette{});
+        renderer.end_frame();
+        std::vector<std::uint8_t> pixels(640 * 480 * 4);
+        glReadPixels(0, 0, 640, 480, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
+        for (std::size_t row = 0; row < 240; ++row)
+            for (std::size_t col = 0; col < 640 * 4; ++col)
+                std::swap(pixels[row * 640 * 4 + col], pixels[(479 - row) * 640 * 4 + col]);
+        const auto png = rummage::picture::encode_png({640, 480, std::move(pixels)});
+        std::ofstream file{snapshot, std::ios::binary};
+        file.write(reinterpret_cast<const char*>(png.data()),
+                   static_cast<std::streamsize>(png.size()));
+        REQUIRE(file.good());
+    }
+    CHECK(launched.empty());
+    CHECK(f.press(key(XKB_KEY_Escape)));
+    CHECK(launched.empty());
+    f.browser.open_menu(100, 100, true);
+    f.choose("action:clean_metadata");
+    f.select({"b.txt"});
+    CHECK(f.press(key(XKB_KEY_Return)));
+    CHECK(launched == std::vector<fs::path>{f.photos / "a.txt"});
+}
