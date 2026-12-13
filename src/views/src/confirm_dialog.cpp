@@ -8,6 +8,7 @@
 
 #include "rummage/core/i18n.hpp"
 #include "rummage/views/dialog_chrome.hpp"
+#include "rummage/views/selectable_text.hpp"
 
 namespace rummage::views {
 namespace {
@@ -198,7 +199,11 @@ void ConfirmDialog::draw(ui::Renderer& renderer, const ui::Rect& bounds,
     if (!is_open()) {
         return;
     }
-    const auto frame = DialogFrame::fit(bounds, kCardWidth, 250);
+    const auto initial = DialogFrame::fit(bounds, kCardWidth, 250);
+    const float text_width = std::max(1.0F, initial.card.width - 2 * kPadding);
+    const float warning_height =
+        password_mode_ ? 0 : SelectableText::height(renderer, warning_, text_width, kTextSize, 20);
+    const auto frame = DialogFrame::fit(bounds, kCardWidth, std::max(250.0F, 170 + warning_height));
     const auto card = frame.card;
     frame.draw(renderer, bounds, palette, title_);
     renderer.push_clip(card);
@@ -216,7 +221,11 @@ void ConfirmDialog::draw(ui::Renderer& renderer, const ui::Rect& bounds,
                               .caret = palette.primary},
                              field_masked_);
     } else {
-        renderer.draw_text(warning_, left, y, kTextSize, palette.on_surface_variant, room);
+        SelectableText text;
+        const ui::Rect warning_bounds{left, y, room, std::max(0.0F, frame.footer.y - y - 8)};
+        text.begin_frame(warning_bounds);
+        text.draw(renderer, "confirmation-warning", warning_, warning_bounds, kTextSize,
+                  palette.on_surface_variant, {}, 20);
     }
     y = frame.footer.y + 10;
 

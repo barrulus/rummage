@@ -111,6 +111,22 @@ void Browser::invoke_action(const core::Action& action, const core::ActionContex
         }
         copy_text(context.targets.empty() ? context.directory.string() : std::move(text));
     } else if (action_handoff_) {
+        if (action.kind == core::Action::Kind::clean_metadata) {
+            confirm_.open(
+                std::string{i18n::tr("Create metadata-cleaned copy?")},
+                context.targets.front().path.filename().string(),
+                std::string{i18n::tr("Create copy")},
+                [this, action, context](bool yes) {
+                    if (yes && action_handoff_)
+                        action_handoff_(action, context);
+                },
+                std::string{i18n::tr(
+                    "The original will be kept. Cleaning can change image quality or PDF text "
+                    "selection. Review the copy before sharing; visible personal information "
+                    "is not removed.")});
+            redraw_();
+            return;
+        }
         if (action.kind == core::Action::Kind::external && action_available_ &&
             !action_available_(action, context)) {
             show_message(

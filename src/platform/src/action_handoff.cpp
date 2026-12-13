@@ -16,6 +16,7 @@
 #include "rummage/core/i18n.hpp"
 #include "rummage/fs/archive_origin.hpp"
 #include "rummage/fs/operations.hpp"
+#include "rummage/platform/metadata_cleaner.hpp"
 
 namespace rummage::platform {
 namespace {
@@ -201,15 +202,58 @@ ActionHandoff::ActionHandoff(core::EventLoop& loop, Environment environment, Rep
       notifications_{loop},
       notify_{std::move(notify)} {}
 
-ActionHandoff::~ActionHandoff() { *alive_ = false; }
+ActionHandoff::~ActionHandoff() {
+    *alive_ = false;
+    metadata_cancel_.cancel();
+    metadata_workers_.reset();
+}
 
 bool ActionHandoff::available(const std::string& program) const {
     return find_program(program, environment_.path).has_value();
 }
 
+void ActionHandoff::clean_metadata(const core::ActionContext& context) {
+    const auto program = find_program("mat2", environment_.path);
+    if (!program) {
+        report_(std::string{i18n::tr("Install mat2 to create metadata-cleaned copies")}, true);
+        return;
+    }
+    if (metadata_running_) {
+        report_(std::string{i18n::tr("A metadata-cleaned copy is already being created")}, true);
+        return;
+    }
+    if (!metadata_workers_)
+        metadata_workers_ = std::make_unique<core::WorkerPool>(loop_, 1);
+    metadata_running_ = true;
+    report_(std::string{i18n::tr("Creating metadata-cleaned copy…")}, false);
+    metadata_cancel_ = metadata_workers_->submit(
+        core::Priority::visible,
+        [source = context.targets.front().path, program = std::filesystem::absolute(*program)](
+            const auto& token) { return create_metadata_copy(source, program, token); },
+        [this, alive = alive_](MetadataCopyResult result) {
+            if (!*alive)
+                return;
+            metadata_running_ = false;
+            const bool error = !result.error.empty();
+            const auto message =
+                error ? result.error
+                      : i18n::trf("Created metadata-cleaned copy: {}", result.path.string());
+            report_(message, error);
+            const std::string title{i18n::tr("Metadata cleaning")};
+            if (notify_)
+                notify_(title, message, error);
+            else
+                notifications_.send(title, message, error);
+        });
+}
+
 void ActionHandoff::run(const core::Action& action, const core::ActionContext& context) {
     if (!core::action_matches(action, context))
         return;
+    if (action.kind == core::Action::Kind::clean_metadata) {
+        clean_metadata(context);
+        return;
+    }
     if (action.kind == core::Action::Kind::extract_here ||
         action.kind == core::Action::Kind::extract_to) {
         run_archive(action, context);
@@ -428,6 +472,8 @@ struct ActionHandoff::Extraction {
 
 bool ActionHandoff::available(const core::Action& action,
                               const core::ActionContext& context) const {
+    if (action.kind == core::Action::Kind::clean_metadata)
+        return available("mat2");
     if (action.kind == core::Action::Kind::external) {
         return !action.argv.empty() && available(action.argv.front());
     }

@@ -4,6 +4,8 @@
 #include <array>
 #include <string_view>
 
+#include "rummage/core/i18n.hpp"
+
 namespace rummage::core {
 
 std::vector<Action> action_registry(std::span<const Action> custom) {
@@ -50,6 +52,12 @@ std::vector<Action> action_registry(std::span<const Action> custom) {
                                  .mime = archives,
                                  .selection = Action::Selection::many,
                                  .kind = Action::Kind::extract_to,
+                                 .placement = Action::Placement::menu},
+                                {.id = "clean_metadata",
+                                 .label = std::string{i18n::mark("Create metadata-cleaned copy…")},
+                                 .argv = {},
+                                 .mime = {},
+                                 .kind = Action::Kind::clean_metadata,
                                  .placement = Action::Placement::menu}};
     for (auto& action : actions)
         action.translate_label = true;
@@ -143,6 +151,9 @@ bool action_matches(const Action& action, const ActionContext& context) {
         return false;
     }
     const auto count = context.targets.size();
+    if (action.kind == Action::Kind::clean_metadata &&
+        (count != 1 || context.targets.front().mime == "inode/directory"))
+        return false;
     if ((action.selection == Action::Selection::one && count != 1) ||
         (action.selection == Action::Selection::many && count == 0) ||
         (action.selection == Action::Selection::background && count != 0)) {
