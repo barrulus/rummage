@@ -21,6 +21,10 @@ They start in grid view the first time and never restore or overwrite your
 file-manager tabs and window state. An application's requested folder takes
 precedence over the picker's remembered folder.
 
+With the **Yazi-inspired** keyboard preset, Save dialogs start with the file view
+focused, so navigation keys work immediately. Press Tab or click the **Name** field
+to edit the suggested filename. The Desktop preset starts in the **Name** field.
+
 ## Enable on NixOS with Umbriel
 
 ![rummage's file picker with Navigate in terminal, Cancel and Select controls, using a custom dark palette](images/rummage-file-picker.webp)

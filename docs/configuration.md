@@ -130,6 +130,8 @@ Desktop remains the default. Reset **Type to jump** to inherit the selected pres
 behavior; an explicit value remains in effect when switching presets.
 In Yazi file views, Space toggles a file's selection and advances; movement preserves those
 marks. Desktop Space continues to open Quick Look. See [shortcuts](shortcuts.md#yazi-inspired-preset).
+Yazi Save dialogs start with the file view focused; Tab moves to the filename field.
+Desktop Save dialogs start in the filename field.
 
 Each `[[bindings]]` record describes one ordered sequence. Use separate records for
 alternatives. This example adds a two-key folder jump:

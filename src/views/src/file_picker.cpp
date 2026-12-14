@@ -194,8 +194,9 @@ FilePicker::FilePicker(Browser& browser, core::PickerRequest request,
         if (const auto event = component_key_event(InputComponent::picker, invocation, {}))
             control_key(*event);
     });
-    focus_ = request_.mode == Mode::save ? 1 : 0;
-    if (focus_ == 1) {
+    // Yazi users start by navigating; editing the suggested name is an explicit focus change.
+    focus_ = request_.mode == Mode::save && browser_.keyboard_config_.preset != "yazi" ? 1 : 0;
+    if (request_.mode == Mode::save) {
         set_name(request_.name);
     }
     for (auto& choice : request_.choices) {
