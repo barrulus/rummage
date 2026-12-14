@@ -36,6 +36,7 @@ separate_settings = true
 [keyboard]
 # "desktop" preserves familiar controls; "yazi" adds sequence-based browsing.
 # In Yazi file views, Space toggles selection and advances instead of opening Quick Look.
+# Yazi Save dialogs initially focus the file view; Tab moves to the filename field.
 preset = "desktop"
 # Omit to inherit the preset: desktop=true, yazi=false. An explicit value always wins.
 # Typing selects a filename prefix; its status-bar hint expires after one second.

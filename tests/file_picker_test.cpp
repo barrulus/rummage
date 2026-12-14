@@ -990,6 +990,82 @@ TEST_CASE("picker: disabling inherited acceptance keeps the picker open") {
     CHECK(f.result->response == 1);
 }
 
+TEST_CASE("picker: initial focus follows the request mode and keyboard preset") {
+    struct RestoreKeymap {
+        ~RestoreKeymap() { static_cast<void>(views::configure_keymap({})); }
+    } restore;
+
+    core::Config config;
+    SUBCASE("desktop") { config.keyboard.preset = "desktop"; }
+    SUBCASE("yazi") { config.keyboard.preset = "yazi"; }
+    REQUIRE(views::configure_keymap(config).empty());
+    for (const auto mode : {Mode::open, Mode::save, Mode::save_files}) {
+        CAPTURE(config.keyboard.preset);
+        CAPTURE(mode);
+        Fixture f;
+        f.browser.set_keyboard_config(config.keyboard);
+        core::PickerRequest request;
+        request.mode = mode;
+        request.name = "suggested.txt";
+        auto picker = f.picker(request);
+        REQUIRE(f.settle());
+        const bool editing = mode == Mode::save && config.keyboard.preset == "desktop";
+        CHECK(picker->editing_name() == editing);
+        if (editing) {
+            REQUIRE(picker->input_field());
+            CHECK(picker->input_field()->text() == "suggested.txt");
+            picker->key({.keysym = XKB_KEY_r, .text = "r"});
+            CHECK(picker->input_field()->text() == "r.txt");
+        } else {
+            CHECK(picker->input_field() == nullptr);
+        }
+    }
+}
+
+TEST_CASE("picker: Yazi save starts with navigation and keeps filename editing reachable") {
+    struct RestoreKeymap {
+        ~RestoreKeymap() { static_cast<void>(views::configure_keymap({})); }
+    } restore;
+
+    core::Config config;
+    config.keyboard.preset = "yazi";
+    REQUIRE(views::configure_keymap(config).empty());
+    Fixture f;
+    f.browser.set_keyboard_config(config.keyboard);
+    core::PickerRequest request;
+    request.mode = Mode::save;
+    request.name = "suggested.txt";
+    auto picker = f.picker(request);
+    REQUIRE(f.settle());
+    REQUIRE_FALSE(picker->editing_name());
+    f.browser.picker_folder()->select_name("folder");
+    picker->key({.keysym = XKB_KEY_l, .text = "l"});
+    REQUIRE(f.settle());
+    CHECK(f.browser.picker_folder()->path() == f.temp.path / "folder");
+    CHECK_FALSE(picker->editing_name());
+
+    std::string expected_name = "suggested.txt";
+    SUBCASE("accept the suggested name after navigating") {}
+    SUBCASE("Tab edits the stem and Shift Tab returns to navigation") {
+        picker->key({.keysym = XKB_KEY_Tab, .text = {}});
+        REQUIRE(picker->editing_name());
+        REQUIRE(picker->input_field());
+        CHECK(picker->input_field()->text() == "suggested.txt");
+        picker->key({.keysym = XKB_KEY_j, .text = "j"});
+        CHECK(picker->input_field()->text() == "j.txt");
+        CHECK_FALSE(f.browser.key_sequence_pending());
+        picker->key({.keysym = XKB_KEY_ISO_Left_Tab, .text = {}, .modifiers = {.shift = true}});
+        CHECK_FALSE(picker->editing_name());
+        expected_name = "j.txt";
+    }
+    picker->key({.keysym = XKB_KEY_Return, .text = {}, .modifiers = {.ctrl = true}});
+    REQUIRE(f.settle([&] { return !picker->validating(); }));
+    REQUIRE(f.result);
+    CHECK(f.result->response == 0);
+    CHECK(f.result->paths ==
+          std::vector<std::string>{(f.temp.path / "folder" / expected_name).string()});
+}
+
 TEST_CASE("picker: custom focus controls preserve filename input under the Yazi preset") {
     struct RestoreKeymap {
         ~RestoreKeymap() { static_cast<void>(views::configure_keymap({})); }
