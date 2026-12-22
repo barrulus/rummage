@@ -1083,6 +1083,8 @@ private:
     void refresh_transfer_tasks();
     void select_pattern(const std::string& pattern, bool add);
     void erase_done(const fs::TransferRequest& request, const fs::TransferResult& result);
+    void append_trash_actions(std::vector<MenuItem>& items, bool enabled);
+    void delete_old_trash();
     // Opens the card for request (erase or empty_trash), adds up what it removes on a worker and
     // submits it once confirmed and added up; after runs when it is confirmed.
     void ask_erase(fs::TransferRequest request, std::string title, std::function<void()> after);

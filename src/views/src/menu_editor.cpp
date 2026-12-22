@@ -51,6 +51,7 @@ constexpr std::array commands{
     CommandLabel{"erase", "Delete Permanently…", entry | trash},
     CommandLabel{"restore", "Restore", trash},
     CommandLabel{"empty_trash", "Empty Trash…", trash | sidebar},
+    CommandLabel{"delete_old_trash", "Delete Older Trash Items…", trash | sidebar},
     CommandLabel{"new_folder", "New Folder", background},
     CommandLabel{"new_file", "New File", background},
     CommandLabel{"properties", "Properties…", entry | background | trash | sidebar},

@@ -47,6 +47,8 @@ public:
     [[nodiscard]] std::size_t generation() const { return generation_; }
 
     void set_detail(std::string detail);
+    // An empty action lets the user cancel while the confirmation is being prepared.
+    void set_action(std::string action);
 
     // Closes without answering.
     void close();

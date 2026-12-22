@@ -249,6 +249,8 @@ std::vector<PaletteItem> Browser::palette_items() {
         add("command:restore", "Restore", "", [this] { restore(); });
     }
     add("command:empty_trash", "Empty Trash…", "", [this] { empty_trash(); });
+    add("command:delete_old_trash", "Delete Older Trash Items…", "",
+        [this] { delete_old_trash(); });
     if (undo_) {
         command(Command::undo, "undo", "Undo");
     }

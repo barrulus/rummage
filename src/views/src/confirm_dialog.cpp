@@ -40,6 +40,7 @@ void ConfirmDialog::open(std::string title, std::string detail, std::string acti
     detail_ = std::move(detail);
     action_ = std::move(action);
     answer_ = std::move(answer);
+    buttons_ = {};
     hovered_.reset();
     focused_ = static_cast<int>(kAction);
     redraw_();
@@ -104,6 +105,11 @@ void ConfirmDialog::set_detail(std::string detail) {
     redraw_();
 }
 
+void ConfirmDialog::set_action(std::string action) {
+    action_ = std::move(action);
+    redraw_();
+}
+
 void ConfirmDialog::close() {
     if (answer_) {
         answer_ = nullptr;
@@ -113,6 +119,8 @@ void ConfirmDialog::close() {
 }
 
 void ConfirmDialog::choose(bool confirmed) {
+    if (confirmed && action_.empty())
+        return;
     if (confirmed && name_accept_) {
         const std::string error = name_accept_(password_field_.text());
         if (!error.empty()) {
@@ -156,7 +164,9 @@ bool ConfirmDialog::key(const ui::KeyEvent& event) {
     switch (event.keysym) {
         case XKB_KEY_Return:
         case XKB_KEY_KP_Enter:
-            choose(focused_ != static_cast<int>(kCancel));
+            // Holding Enter on a previous step must not confirm the next one.
+            if (!event.repeat)
+                choose(focused_ != static_cast<int>(kCancel));
             break;
         case XKB_KEY_Escape:
             choose(false);
@@ -236,6 +246,10 @@ void ConfirmDialog::draw(ui::Renderer& renderer, const ui::Rect& bounds,
     for (std::size_t i = 0; i < kButtons; ++i) {
         const ui::Rect& button = buttons_.at(i);
         const bool action = i == kAction;
+        if (action && action_.empty()) {
+            buttons_.at(i) = {};
+            continue;
+        }
         const std::string label = action ? action_ : std::string{i18n::tr("Cancel")};
         draw_dialog_button(
             renderer, button, palette, label, focused_ == static_cast<int>(i) || hovered_ == i,

@@ -1042,6 +1042,7 @@ bool read_menu_layout(const toml::node& source, Reader& reader, const std::vecto
                                           "erase",
                                           "restore",
                                           "empty_trash",
+                                          "delete_old_trash",
                                           "new_folder",
                                           "new_file",
                                           "empty_file",

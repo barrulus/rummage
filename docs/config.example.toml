@@ -575,20 +575,21 @@ follow_accent = true
 # ]
 #
 # Trash entries show Restore, Copy Name, Delete Permanently and read-only Properties;
-# empty space shows Empty Trash. Pane controls remain available in either context.
+# empty space shows Empty Trash and Delete Older Trash Items. Both menus include pane controls.
 # trash = [
 #   { id = "restore" },
 #   { id = "action:copy_name", separator = true },
 #   { separator = true },
 #   { id = "erase" },
 #   { id = "empty_trash" },
+#   { id = "delete_old_trash" },
 #   { id = "panes", separator = true },
 #   { id = "properties", separator = true },
 # ]
 #
 # Sidebar: places support opening in a tab or pane, a terminal, path copying and Properties.
 # Devices also show Mount/Unmount/Eject; bookmarks show editing, reordering and removal;
-# Trash shows Empty Trash. Keep remaining to include new actions after upgrades.
+# Trash shows both cleanup actions. Keep remaining to include new actions after upgrades.
 # Mount/Unmount are enabled according to the device's mounted state.
 # sidebar = [
 #   { remaining = true },
@@ -601,6 +602,7 @@ follow_accent = true
 #   { id = "eject", separator = true },
 #   { id = "remove_bookmark", separator = true },
 #   { id = "empty_trash" },
+#   { id = "delete_old_trash" },
 # ]
 #
 # Default submenu contents (retained when you reference the parent ID above):
@@ -672,7 +674,7 @@ follow_accent = true
 #
 # Built-in IDs (only shown where applicable):
 # open, open_with, open_tab, open_terminal, add_bookmark, copy, cut, paste, rename, trash,
-# erase, restore, empty_trash, properties, new_folder, new_file, empty_file, sort, sort:name, sort:size,
+# erase, restore, empty_trash, delete_old_trash, properties, new_folder, new_file, empty_file, sort, sort:name, sort:size,
 # sort:modified, sort:type, sort:created, sort:accessed, sort:owner, sort:group,
 # sort:permissions, sort:location, sort:link_target, sort:dimensions, sort:duration, sort:bitrate,
 # sort:video_codec, sort:audio_codec, sort:rating, sort:ascending, sort:descending, actions,

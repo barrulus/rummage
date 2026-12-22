@@ -2,9 +2,11 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <ctime>
 #include <filesystem>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -76,6 +78,8 @@ struct TransferRequest {
     std::vector<SourceIdentity> source_identities{};
     // Duplicate keepers: each must still match before any guarded original is trashed.
     std::vector<SourceIdentity> retained_identities{};
+    // Age-based erase in Trash: only these paths, each with its own earlier DeletionDate.
+    std::optional<std::time_t> trashed_before{};
 };
 
 // What to do with an item whose name is taken in the destination.

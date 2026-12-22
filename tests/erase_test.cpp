@@ -150,6 +150,60 @@ TEST_CASE("erase: from the trash folder, the .trashinfo and directorysizes follo
     CHECK_FALSE(std::getline(sizes, line));
 }
 
+TEST_CASE("erase: trash age uses each deletion date and rechecks it before removal") {
+    const TempDir dir;
+    const fs::path home = dir.path / "Trash";
+    const fs::path disk = dir.path / "disk";
+    const fs::path photos = dir.path / "photos";
+    const fs::path disk_trash = disk / std::format(".Trash-{}", geteuid());
+    make(photos / "P1.ORF", "raw");
+    make(photos / "P1.ORF.xmp", "new");
+    make(photos / "again", "x");
+    make(disk / "Trip" / "a", "aa");
+    trash(photos, {"P1.ORF", "again"}, home);
+    trash(disk, {"Trip"}, home, disk);
+    constexpr std::time_t cutoff = 1700000000;
+    const auto date = [&](const std::string& name, std::time_t when) {
+        make(home / "info" / (name + ".trashinfo"), rummage::fs::trash_info(photos / name, when));
+    };
+    date("P1.ORF", cutoff - 1);
+    date("P1.ORF.xmp", cutoff);
+    date("again", cutoff - 10);
+    make(disk_trash / "info/Trip.trashinfo", rummage::fs::trash_info("Trip", cutoff - 1));
+    make(home / "files/no-info", "x");
+    make(home / "info/orphan.trashinfo", rummage::fs::trash_info("/orphan", cutoff - 1));
+    for (const auto* invalid : {"", "invalid", "2001-02-29T12:00:00", "2001-01-01T12:00:00Z"}) {
+        const std::string name = std::string{"bad-"} + invalid;
+        make(home / "files" / name, "x");
+        make(home / "info" / (name + ".trashinfo"),
+             std::format("[Trash Info]\nPath=/{}\nDeletionDate={}\n", name, invalid));
+    }
+    const auto plan = rummage::fs::plan_trash_cleanup(
+        {.home = home, .tops = std::vector<fs::path>{disk}, .uid = geteuid()}, cutoff, {});
+    REQUIRE(plan.items.size() == 3);
+    CHECK(plan.bytes == 6);
+    CHECK(plan.entries == 4);
+    auto request = erase(rummage::fs::trash_path(), {});
+    request.trashed_before = cutoff;
+    for (const auto& item : plan.items)
+        request.names.push_back(item.string());
+    // A path was reused, and another item became eligible after the preview.
+    date("again", cutoff + 1);
+    date("P1.ORF.xmp", cutoff - 5);
+    const auto result = rummage::fs::run_erase(request, {}, {});
+    CHECK(result.errors.empty());
+    CHECK(result.placed.size() == 2);
+    CHECK_FALSE(fs::exists(home / "files/P1.ORF"));
+    CHECK_FALSE(fs::exists(home / "info/P1.ORF.trashinfo"));
+    CHECK(fs::exists(home / "files/P1.ORF.xmp"));
+    CHECK(fs::exists(home / "files/again"));
+    CHECK(fs::exists(home / "info/orphan.trashinfo"));
+    CHECK(listing(home / "files").size() == 7);
+    CHECK(listing(disk_trash / "files").empty());
+    CHECK(listing(disk_trash / "info").empty());
+    CHECK_FALSE(fs::exists(disk_trash / "directorysizes"));
+}
+
 TEST_CASE("erase: emptying the trash empties every trash, orphans and directorysizes too") {
     const TempDir dir;
     const fs::path home = dir.path / "Trash";

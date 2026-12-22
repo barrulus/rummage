@@ -330,9 +330,10 @@ TEST_CASE("trash folder: in the browser, Restore from the menu; nothing else is 
     CHECK(browser.status_bar().message() == "Restore it first to open it");
     folder->set_cursor(std::nullopt);
     CHECK(browser.key(key(XKB_KEY_Menu), Browser::Clock::now()));
-    REQUIRE(browser.context_menu().is_open());  // on empty space: Empty Trash and pane controls
-    REQUIRE(browser.context_menu().items().size() == 2);
+    REQUIRE(browser.context_menu().is_open());  // on empty space: cleanup and pane controls
+    REQUIRE(browser.context_menu().items().size() == 3);
     CHECK(browser.context_menu().items()[0].id == "empty_trash");
+    CHECK(browser.context_menu().items()[1].id == "delete_old_trash");
     CHECK(browser.key(key(XKB_KEY_Escape), Browser::Clock::now()));
 
     // The menu on an item: Restore. The photo comes back with its sidecar; the cursor goes on.

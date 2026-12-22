@@ -1,5 +1,6 @@
 #include <algorithm>
 #include <chrono>
+#include <ctime>
 #include <filesystem>
 #include <format>
 #include <fstream>
@@ -236,6 +237,60 @@ TEST_CASE("erase: every key listed for the card works on it") {
             CHECK(fs::exists(f.photos / "a.txt") == (keysym == XKB_KEY_Escape));
         }
     }
+}
+
+TEST_CASE("erase: Delete Older Trash Items validates days and previews only matches") {
+    Fixture f;
+    const auto now = std::time(nullptr);
+    const auto files = f.sources.home / "files";
+    for (const auto& [name, days] : {std::pair{"old", 10}, std::pair{"new", 1}}) {
+        make(files / name, "data");
+        make(rummage::fs::info_file_of(files / name),
+             rummage::fs::trash_info(f.photos / name, now - days * 86400));
+    }
+    auto folder = f.show(rummage::fs::trash_path(), "");
+    auto& card = f.browser->confirm_dialog();
+    const auto prompt = [&] {
+        folder->set_cursor(std::nullopt);
+        REQUIRE(f.press(key(XKB_KEY_Menu)));
+        REQUIRE(f.press(key(XKB_KEY_Down)));
+        REQUIRE(f.press(key(XKB_KEY_Return)));
+        REQUIRE(card.input_field());
+        CHECK(card.input_field()->selected_text() == "30");
+    };
+    prompt();
+    for (const auto* invalid : {"", "0", "-1", "1.5", "2d", "999999999999999"}) {
+        card.input_field()->set_text(invalid);
+        REQUIRE(f.press(key(XKB_KEY_Return)));
+        REQUIRE(card.input_field());
+        CHECK(card.detail().starts_with("Enter a whole number"));
+    }
+    REQUIRE(f.press(key(XKB_KEY_Escape)));
+    CHECK_FALSE(card.is_open());
+    prompt();
+    REQUIRE(f.press(key(XKB_KEY_Return)));
+    REQUIRE(f.settle());
+    CHECK_FALSE(card.is_open());
+    CHECK(f.browser->status_bar().message() == "No items in Trash are that old");
+    for (const auto choice : {xkb_keysym_t{XKB_KEY_Escape}, xkb_keysym_t{XKB_KEY_Return}}) {
+        prompt();
+        card.paste("7");
+        REQUIRE(f.press(key(XKB_KEY_Return)));
+        REQUIRE(f.settle());
+        REQUIRE(card.is_open());
+        CHECK(card.title() == "Delete items trashed over 7 days ago?");
+        CHECK(card.detail().starts_with("1 item · "));
+        auto held = key(XKB_KEY_Return);
+        held.repeat = true;
+        REQUIRE(f.press(held));
+        REQUIRE(card.is_open());
+        CHECK(listing(files) == Names{"new", "old"});
+        REQUIRE(f.press(key(choice)));
+        REQUIRE(f.settle());
+    }
+    CHECK(listing(files) == Names{"new"});
+    CHECK(listing(f.sources.home / "info") == Names{"new.trashinfo"});
+    CHECK(f.browser->status_bar().message().starts_with("Deleted “old” permanently"));
 }
 
 TEST_CASE("erase: in the trash folder, Delete and Empty Trash delete for good") {
