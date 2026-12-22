@@ -2,9 +2,11 @@
 
 #include <algorithm>
 #include <array>
+#include <charconv>
 #include <chrono>
 #include <cmath>
 #include <cstdlib>
+#include <ctime>
 #include <format>
 #include <initializer_list>
 #include <string>
@@ -1250,10 +1252,10 @@ namespace {
 
 // What the card says will go: "With its darktable sidecar · 21.3 MB", "12 items · 412 MB · 1203
 // files and folders in all".
-std::string erase_detail(const fs::ErasePlan& plan, bool emptying) {
+std::string erase_detail(const fs::ErasePlan& plan, bool show_count) {
     std::vector<std::string> parts;
     const std::size_t items = plan.names.size();
-    if (emptying) {
+    if (show_count) {
         parts.push_back(i18n::trn("{} item", "{} items", items));
     } else if (plan.sidecars == 1) {
         parts.emplace_back(items == 1 ? i18n::tr("With its darktable sidecar")
@@ -1322,38 +1324,76 @@ void Browser::empty_trash() {
               std::string{i18n::tr("Empty the trash?")}, nullptr);
 }
 
+void Browser::delete_old_trash() {
+    confirm_.open_name(
+        std::string{i18n::tr("Delete Older Trash Items…")},
+        std::string{i18n::tr("Delete items trashed more than this many days ago")}, "30",
+        [this](const std::string& text) {
+            unsigned days = 0;
+            const auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), days);
+            if (error != std::errc{} || end != text.data() + text.size() || days == 0 ||
+                days > 99999)
+                return std::string{i18n::tr("Enter a whole number from 1 to 99999.")};
+            // Let the input card finish closing before opening the confirmation.
+            loop_.post([this, alive = alive_, generation = confirm_.generation(), days] {
+                if (!*alive || confirm_.generation() != generation)
+                    return;
+                const auto age =
+                    std::chrono::duration_cast<std::chrono::seconds>(std::chrono::days{days});
+                ask_erase({.kind = fs::TransferKind::erase,
+                           .source = fs::trash_path(),
+                           .names = {},
+                           .destination = {},
+                           .trashed_before = std::time(nullptr) - age.count()},
+                          i18n::trn("Delete items trashed over {} day ago?",
+                                    "Delete items trashed over {} days ago?", days),
+                          nullptr);
+            });
+            return std::string{};
+        },
+        std::string{i18n::tr("Next")});
+}
+
 void Browser::ask_erase(fs::TransferRequest request, std::string title,
                         std::function<void()> after) {
     const std::uint64_t id = ++erase_ids_;
     const bool emptying = request.kind == fs::TransferKind::empty_trash;
+    const bool by_age = request.trashed_before.has_value();
     erase_ = PendingErase{.id = id, .request = request, .planned = false, .confirmed = false};
-    confirm_.open(std::move(title), std::string{i18n::tr("Adding up the size…")},
-                  std::string{emptying ? i18n::tr("Empty") : i18n::tr("Delete")},
-                  [this, id, after = std::move(after)](bool confirmed) {
-                      if (!erase_ || erase_->id != id) {
-                          return;
-                      }
-                      if (!confirmed) {
-                          erase_.reset();  // Escape: nothing goes
-                          return;
-                      }
-                      erase_->confirmed = true;
-                      if (after) {
-                          after();
-                      }
-                      if (erase_->planned) {
-                          submit_erase();
-                      }
-                  });
+    confirm_.open(
+        std::move(title), std::string{i18n::tr("Adding up the size…")},
+        by_age ? std::string{} : std::string{emptying ? i18n::tr("Empty") : i18n::tr("Delete")},
+        [this, id, after = std::move(after)](bool confirmed) {
+            if (!erase_ || erase_->id != id) {
+                return;
+            }
+            if (!confirmed) {
+                erase_.reset();  // Escape: nothing goes
+                return;
+            }
+            erase_->confirmed = true;
+            if (after) {
+                after();
+            }
+            if (erase_->planned) {
+                submit_erase();
+            }
+        });
     // The trashes are found on the worker: a disk that does not answer does not stop the loop.
     std::optional<fs::TrashSources> sources;
-    if (emptying) {
+    if (emptying || by_age) {
         sources = fs::trash_sources();
     }
     ++operations_;
     pool_.submit(
         core::Priority::visible,
         [request = std::move(request), sources](const core::CancelToken& token) mutable {
+            if (request.trashed_before) {
+                auto plan = fs::plan_trash_cleanup(*sources, *request.trashed_before, token);
+                for (const auto& item : plan.items)
+                    request.names.push_back(item.string());
+                return std::pair{std::move(request), std::move(plan)};
+            }
             if (sources) {
                 for (const fs::TrashDir& trash : fs::existing_trashes(*sources)) {
                     request.names.push_back(trash.path.string());
@@ -1362,8 +1402,8 @@ void Browser::ask_erase(fs::TransferRequest request, std::string title,
             fs::ErasePlan plan = fs::plan_erase(request, token);
             return std::pair{std::move(request), std::move(plan)};
         },
-        [this, alive = alive_, id,
-         emptying](const std::pair<fs::TransferRequest, fs::ErasePlan>& planned) {
+        [this, alive = alive_, id, generation = confirm_.generation(), emptying,
+         by_age](const std::pair<fs::TransferRequest, fs::ErasePlan>& planned) {
             if (!*alive) {
                 return;
             }
@@ -1371,12 +1411,19 @@ void Browser::ask_erase(fs::TransferRequest request, std::string title,
             if (!erase_ || erase_->id != id) {
                 return;  // given up, or another one asked since
             }
+            if (!erase_->confirmed &&
+                (!confirm_.is_open() || confirm_.generation() != generation)) {
+                erase_.reset();
+                return;
+            }
             const auto& [complete, plan] = planned;
             if (plan.names.empty()) {
                 confirm_.close();
                 erase_.reset();
                 if (emptying) {
                     show_message(std::string{i18n::tr("The trash is empty already")}, false);
+                } else if (by_age) {
+                    show_message(std::string{i18n::tr("No items in Trash are that old")}, false);
                 } else {
                     show_message(plan.errors.empty() ? std::string{i18n::tr("Nothing to delete")}
                                                      : plan.errors.front(),
@@ -1386,7 +1433,9 @@ void Browser::ask_erase(fs::TransferRequest request, std::string title,
             }
             erase_->request = complete;
             erase_->planned = true;
-            confirm_.set_detail(erase_detail(plan, emptying));
+            confirm_.set_detail(erase_detail(plan, emptying || by_age));
+            if (by_age)
+                confirm_.set_action(std::string{i18n::tr("Delete")});
             if (erase_->confirmed) {
                 submit_erase();
             }
@@ -1587,14 +1636,24 @@ void Browser::place_menu(const fs::Place& place, float x, float y, bool keyboard
     }
     ++menu_generation_;
     menu_loaders_.clear();
+    std::vector<MenuItem> items = place_navigation_items(place);
+    append_trash_actions(items, trash_full_);
+    menu_.open(x, y, configured_menu(std::move(items), menu_layout_.sidebar), keyboard);
+}
+
+void Browser::append_trash_actions(std::vector<MenuItem>& items, bool enabled) {
     MenuItem empty;
     empty.id = "empty_trash";
     empty.label = i18n::tr("Empty Trash…");
-    empty.enabled = trash_full_;
+    empty.enabled = enabled;
     empty.action = [this] { empty_trash(); };
-    std::vector<MenuItem> items = place_navigation_items(place);
     items.push_back(std::move(empty));
-    menu_.open(x, y, configured_menu(std::move(items), menu_layout_.sidebar), keyboard);
+    MenuItem older;
+    older.id = "delete_old_trash";
+    older.label = i18n::tr("Delete Older Trash Items…");
+    older.enabled = enabled;
+    older.action = [this] { delete_old_trash(); };
+    items.push_back(std::move(older));
 }
 
 void Browser::set_places(std::vector<fs::Place> places) {
@@ -2989,7 +3048,7 @@ std::vector<MenuItem> default_context_menu(std::vector<MenuItem> items, bool bac
     if (trash) {
         group({"restore"});
         group({"action:copy_name"});
-        group({"erase", "empty_trash"});
+        group({"erase", "empty_trash", "delete_old_trash"});
     } else if (background) {
         // These commands copy the same current-folder path. Keep one default entry, with its
         // shortcut, while retaining both IDs for user layouts and the command palette.
@@ -3074,12 +3133,7 @@ void Browser::open_menu(float x, float y, bool keyboard) {
     } else if (!folder->is_trash()) {
         items = folder_menu();
     } else {
-        MenuItem empty;  // nothing is made in the trash
-        empty.id = "empty_trash";
-        empty.label = i18n::tr("Empty Trash…");
-        empty.enabled = !folder->entries().empty();
-        empty.action = [this] { empty_trash(); };
-        items.push_back(std::move(empty));
+        append_trash_actions(items, !folder->entries().empty());
     }
     const auto& layout = folder->is_trash()          ? menu_layout_.trash
                          : !targets(*folder).empty() ? menu_layout_.entry

@@ -136,6 +136,10 @@ struct TrashedGroup {
 // The .trashinfo of an item in a trash's files/.
 [[nodiscard]] std::filesystem::path info_file_of(const std::filesystem::path& item);
 
+// Read one item's metadata again, accepting only a valid local deletion time before cutoff.
+[[nodiscard]] std::optional<TrashInfo> trash_info_before(const std::filesystem::path& item,
+                                                         std::time_t cutoff);
+
 // Drops the lines of trash's directorysizes whose folder is gone from files/ (the file goes
 // when none is left).
 void prune_directory_sizes(const std::filesystem::path& trash);

@@ -1202,6 +1202,42 @@ std::filesystem::path info_file_of(const std::filesystem::path& item) {
            (item.filename().string() + std::string{kInfoSuffix});
 }
 
+std::optional<TrashInfo> trash_info_before(const std::filesystem::path& item, std::time_t cutoff) {
+    const auto trash = describe_trash(item.parent_path().parent_path());
+    if (item.parent_path().filename() != "files" || !usable_trash(trash.path, geteuid()))
+        return std::nullopt;
+    const auto file = info_file_of(item);
+    const auto status = status_of(file);
+    if (!status || !S_ISREG(status->st_mode) || !status_of(item))
+        return std::nullopt;
+    const bool top = !trash.relative_to.empty();
+    auto info = parse_trash_info(core::read_text_file(file).text,
+                                 top ? trash.relative_to : trash.path.parent_path(), top);
+    if (!info || info->deleted.size() != 19)
+        return std::nullopt;
+
+    constexpr auto format = "%Y-%m-%dT%H:%M:%S";
+    std::tm local{};
+    if (!strptime(info->deleted.c_str(), format, &local))
+        return std::nullopt;
+    // Reject normalized dates (February 30, a skipped hour). If clocks went back, both
+    // possible instants must be old enough, since the trash records no UTC offset.
+    bool valid = false;
+    for (int daylight : {0, 1}) {
+        auto candidate = local;
+        candidate.tm_isdst = daylight;
+        const auto when = std::mktime(&candidate);
+        std::array<char, 32> check{};
+        if (when == -1 || !std::strftime(check.data(), check.size(), format, &candidate) ||
+            info->deleted != check.data())
+            continue;
+        if (when >= cutoff)
+            return std::nullopt;
+        valid = true;
+    }
+    return valid ? info : std::nullopt;
+}
+
 std::vector<std::optional<TrashedGroup>> trashed_groups(
     std::span<const std::filesystem::path> items) {
     std::map<std::filesystem::path, std::vector<Found>> trashes;

@@ -551,7 +551,7 @@ TEST_CASE("palette in the browser: every command is offered where it can be used
     }
     for (const char* id : {"sort:size", "sort:descending", "view:zoom_in", "view:select_all",
                            "view:invert_selection", "view:parent", "go:", "command:empty_trash",
-                           "command:new_file", "command:open"}) {
+                           "command:delete_old_trash", "command:new_file", "command:open"}) {
         if (std::string_view{id} == "go:") {
             CHECK(seen.contains("go:" + f.b.string()));
         } else {

@@ -235,7 +235,7 @@ TEST_CASE("menu editor: complete picker catalog uses names and valid command ref
         if (!command.id.starts_with("action:"))
             ++builtins;
     }
-    CHECK(builtins == 77);
+    CHECK(builtins == 78);
     const auto parsed = core::parse_config(
         "[context_menu]\nitems=" + views::MenuEditor::serialize(nodes), "test.toml");
     CHECK(parsed.context_menu_valid);
@@ -247,7 +247,7 @@ TEST_CASE("menu editor: complete picker catalog uses names and valid command ref
                           "paste_links",       "paste_absolute_link",  "paste_relative_link",
                           "paste_hard_link",   "reveal_link_target",   "sort:dimensions",
                           "sort:duration",     "sort:bitrate",         "sort:video_codec",
-                          "sort:audio_codec",  "sort:rating"})
+                          "sort:audio_codec",  "sort:rating",          "delete_old_trash"})
         CHECK(std::ranges::find(catalog, id, &views::MenuItem::id) != catalog.end());
 }
 

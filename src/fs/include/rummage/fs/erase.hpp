@@ -2,6 +2,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <ctime>
 #include <filesystem>
 #include <string>
 #include <vector>
@@ -13,6 +14,8 @@
 // goes to a trash and nothing can be undone. Blocking: plan_erase on a worker, run_erase on the
 // transfer thread (TransferQueue does, for TransferKind::erase and empty_trash).
 namespace rummage::fs {
+
+struct TrashSources;
 
 // What a permanent delete removes, found before asking.
 struct ErasePlan {
@@ -29,9 +32,14 @@ struct ErasePlan {
 // - erase: request.names in request.source, a regular file with its darktable sidecars
 //   (sidecars_of); when request.source is the trash folder (trash_path()), request.names are
 //   paths in trashes' files/ and the sidecars those Restore would take along (trashed_groups).
+//   With trashed_before only explicitly listed paths matching the cutoff are eligible.
 // - empty_trash: request.names are trashes (each with files/ and info/): all their items.
 // A name picked along with its photo counts once. Cancellation stops the counting.
 [[nodiscard]] ErasePlan plan_erase(const TransferRequest& request, const core::CancelToken& token);
+
+// Check every trash. Submit only plan.items for erase with the same trashed_before cutoff.
+[[nodiscard]] ErasePlan plan_trash_cleanup(const TrashSources& sources, std::time_t cutoff,
+                                           const core::CancelToken& token);
 
 // Removes what plan_erase finds: what a folder holds first, links never followed; a folder of the
 // user's that cannot be written or entered is opened up (u+rwx) first, as it is going anyway. A

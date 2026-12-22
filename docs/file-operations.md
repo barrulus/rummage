@@ -354,6 +354,16 @@ pending work.
 also means permanent deletion. **Empty Trash** is available from its background
 or sidebar menu and covers the discovered trash locations.
 
+To keep recent items, right-click empty space in Trash or right-click Trash in
+the sidebar and choose **Delete Older Trash Items…**. Enter a number of days
+(1 to 99999, initially 30) and choose **Next**. Review the item count and size
+before choosing **Delete**. Press **Escape** to cancel.
+
+Rummage checks when each item entered Trash across all discovered locations.
+For example, 7 days means more than 7 full 24-hour periods in Trash. An item
+with a missing or invalid deletion date stays in Trash. Each sidecar has its
+own deletion date. A matching folder is deleted with all its contents.
+
 These actions ask for confirmation. Folder contents are counted for the size and
 progress display. Deletion runs in the background and can be stopped, but files
 already deleted are gone. Symbolic links are deleted without following them.

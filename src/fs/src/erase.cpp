@@ -85,6 +85,19 @@ std::vector<Group> groups_of(const TransferRequest& request, std::vector<std::st
         }
         return groups;
     }
+    if (request.trashed_before && is_trash(request.source)) {
+        // A newer sidecar must never follow an older photo out of the trash.
+        for (const std::string& name : request.names) {
+            const std::filesystem::path item{name};
+            if (auto info = trash_info_before(item, *request.trashed_before)) {
+                groups.push_back({.item = item,
+                                  .name = info->original.filename().string(),
+                                  .sidecars = {},
+                                  .trash = item.parent_path().parent_path()});
+            }
+        }
+        return groups;
+    }
     if (is_trash(request.source)) {
         std::vector<std::filesystem::path> paths{request.names.begin(), request.names.end()};
         std::vector<std::optional<TrashedGroup>> found = trashed_groups(paths);
@@ -270,6 +283,9 @@ TransferResult Eraser::run() {
             result_.cancelled = true;
             break;
         }
+        // Counting a large tree can take time. A restored item may have been trashed again.
+        if (request_.trashed_before && !trash_info_before(group.item, *request_.trashed_before))
+            continue;
         progress_.current = group.name;
         struct stat info{};
         const bool folder = lstat(group.item.c_str(), &info) == 0 && S_ISDIR(info.st_mode);
@@ -341,6 +357,21 @@ ErasePlan plan_erase(const TransferRequest& request, const core::CancelToken& to
     plan.entries = counter.tally().entries();
     plan.bytes = counter.tally().bytes;
     return plan;
+}
+
+ErasePlan plan_trash_cleanup(const TrashSources& sources, std::time_t cutoff,
+                             const core::CancelToken& token) {
+    TransferRequest request{.kind = TransferKind::erase,
+                            .source = trash_path(),
+                            .names = {},
+                            .destination = {},
+                            .trashed_before = cutoff};
+    for (const TrashDir& trash : existing_trashes(sources)) {
+        const auto files = trash.path / "files";
+        for (const auto& name : names_in(files))
+            request.names.push_back((files / name).string());
+    }
+    return plan_erase(request, token);
 }
 
 TransferResult run_erase(const TransferRequest& request, const core::CancelToken& token,
