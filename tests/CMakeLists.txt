@@ -265,6 +265,9 @@ if(RUMMAGE_MEDIA)
     target_include_directories(rummage-fake-playback PRIVATE ${PROJECT_SOURCE_DIR}/src/isolate/src)
     target_link_libraries(rummage-fake-playback PRIVATE rummage::picture rummage::text rummage::archive rummage::warnings)
     add_executable(rummage-media-tests media_test.cpp playback_test.cpp)
+    if(AVCODEC_VERSION VERSION_GREATER_EQUAL 62)
+        target_compile_definitions(rummage-media-tests PRIVATE RUMMAGE_TEST_XHE_AAC)
+    endif()
     target_link_libraries(rummage-media-tests PRIVATE doctest::doctest rummage::isolate
         rummage::thumbs rummage::preview rummage::warnings)
     target_compile_definitions(rummage-media-tests PRIVATE
