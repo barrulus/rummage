@@ -72,6 +72,26 @@ TEST_CASE("playback: volume clamps and absent audio output keeps video running")
     REQUIRE(until([&] { return value.snapshot().ended; }));
 }
 
+#ifdef RUMMAGE_TEST_XHE_AAC
+TEST_CASE("playback: an unsupported xHE-AAC packet does not stop video or seeking") {
+    Playback value{data / "xhe-aac.mp4", helpers()};
+    REQUIRE(until([&] { return !value.snapshot().loading; }));
+    REQUIRE_FALSE(value.snapshot().failed);
+    value.pause(false);
+    REQUIRE(until([&] { return value.snapshot().ended || value.snapshot().failed; }));
+    REQUIRE(value.snapshot().ended);
+    REQUIRE(until([&] { return value.snapshot().paused; }));
+    for (const auto ms : {100, 300, 0}) {
+        value.seek(ms);
+        REQUIRE(until([&] { return !value.snapshot().loading; }));
+        const auto state = value.snapshot();
+        REQUIRE_FALSE(state.failed);
+        CHECK(state.position_ms == ms);
+        CHECK(state.image);
+    }
+}
+#endif
+
 TEST_CASE("playback: unaligned screen capture dimensions survive playback and seeking") {
     Playback value{data / "unaligned.mp4", helpers()};
     REQUIRE(until([&] { return !value.snapshot().loading; }));

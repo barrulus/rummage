@@ -1,4 +1,5 @@
 """Regenerate synthetic media fixtures; FFmpeg is needed only to regenerate these files."""
+import json
 from pathlib import Path
 import subprocess
 root = Path(__file__).parent
@@ -25,6 +26,21 @@ run('-f', 'lavfi', '-i', 'color=c=blue:s=96x48:r=10:d=0.5',
     '-c:v', 'libx264', '-threads', '1', '-c:a', 'aac', '-ac', '2',
     '-metadata', 'title=Metadata sample', '-metadata', 'artist=Rummage tests',
     str(root / 'metadata.mp4'))
+
+# Reuse the synthetic MP4's packet layout for silent 48 kHz stereo xHE-AAC.
+# Shorten the descriptor length field by one byte to fit the USAC configuration
+# without moving any MP4 boxes. One frame requests unsupported FAC data.
+source = root / 'metadata.mp4'
+clip = bytearray(source.read_bytes())
+config = clip.index(bytes.fromhex('05 80 80 80 05 11 90 56 e5 00'), clip.index(b'esds'))
+clip[config:config + 10] = bytes.fromhex('05 80 80 06 f9 46 43 22 04 00')
+packets = json.loads(subprocess.check_output([
+    'ffprobe', '-v', 'error', '-select_streams', 'a', '-show_entries', 'packet=pos,size',
+    '-of', 'json', source]))['packets']
+for index, packet in enumerate(packets):
+    pos, size = int(packet['pos']), int(packet['size'])
+    clip[pos:pos + size] = bytes([0x80, 0, 2 if index == 8 else 0]) + bytes(size - 3)
+(root / 'xhe-aac.mp4').write_bytes(clip)
 
 # MP4 edit list: video starts at zero; AAC begins two seconds later. HD frames expose
 # accidental read-ahead beyond the decoder's bounded video queue.

@@ -59,6 +59,22 @@ struct Track {
         decoder.context->max_pixels = kMaxPixels;
         return avcodec_open2(decoder.context, codec, nullptr) >= 0;
     }
+
+    bool reset_decoder() {
+        if (!stream)
+            return true;
+#ifdef AV_PROFILE_AAC_USAC
+        // Flushing alone can leave xHE-AAC state from before the seek, causing
+        // the decoder to reject packets that play correctly on a fresh start.
+        if (decoder.context->codec_id == AV_CODEC_ID_AAC &&
+            decoder.context->profile == AV_PROFILE_AAC_USAC) {
+            avcodec_free_context(&decoder.context);
+            return open(stream);
+        }
+#endif
+        avcodec_flush_buffers(decoder.context);
+        return true;
+    }
 };
 
 struct Session {
@@ -146,8 +162,8 @@ struct Session {
         if (av_seek_frame(input.format, -1, ms * 1000 + start, AVSEEK_FLAG_BACKWARD) < 0)
             return false;
         for (auto* track : {&video, &audio}) {
-            if (track->stream)
-                avcodec_flush_buffers(track->decoder.context);
+            if (!track->reset_decoder())
+                return false;
             track->end_ms = -1;
             track->pending.clear();
             track->flushed = false;
@@ -167,6 +183,12 @@ struct Session {
         frames.clear();
         queued_bytes = 0;
         return true;
+    }
+
+    // Some xHE-AAC packets use features FFmpeg cannot decode. The next audio
+    // timestamp leaves a silent gap in audio_window without stopping the video.
+    bool skip_audio_packet(const Track& track, int error) const {
+        return error == AVERROR_PATCHWELCOME && &track == &audio && video.stream;
     }
 
     bool drain(Track& track) {
@@ -225,7 +247,8 @@ struct Session {
             }
             av_frame_unref(frame);
         }
-        return status == AVERROR(EAGAIN) || status == AVERROR_EOF;
+        return status == AVERROR(EAGAIN) || status == AVERROR_EOF ||
+               skip_audio_packet(track, status);
     }
 
     bool packet(Track& track, AVPacket* value) {
@@ -235,6 +258,8 @@ struct Session {
                 return false;
             sent = avcodec_send_packet(track.decoder.context, value);
         }
+        if (value && skip_audio_packet(track, sent))
+            return true;
         return (sent >= 0 || sent == AVERROR_EOF) && drain(track);
     }
 

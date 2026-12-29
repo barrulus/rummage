@@ -425,7 +425,10 @@ a regular folder before playing it in Quick Look.
 Audio uses the session's default PulseAudio output, including a PipeWire server
 with PulseAudio compatibility. No audio device is required for silent video.
 When the server/output helper is unavailable, an inline message appears and video
-continues silently. A missing decoder, unsupported codec, damaged file, failed
+continues silently. If FFmpeg encounters an unsupported feature in an individual
+audio packet during video playback, Quick Look keeps the video playing. You may
+hear a brief gap before audio resumes. This can happen with xHE-AAC audio.
+A missing decoder, unsupported codec, damaged file, failed
 seek or decoding timeout produces an inline message; the file can still be
 opened in its usual application.
 
